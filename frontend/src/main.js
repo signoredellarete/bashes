@@ -1363,6 +1363,7 @@ function terminalSafeText(value) {
 
 function removeSessionFromUI(sessionID) {
   const session = state.sessions.get(sessionID);
+  fileTransferWorkspaces.forgetTab(session?.resourceId, sessionID);
   state.sessions.delete(sessionID);
   terminalOutput.discard(sessionID);
   forgetSessionFocus(sessionID);
@@ -1729,6 +1730,7 @@ function clearPendingTabs(exceptResourceId = '') {
   for (const session of [...state.sessions.values()]) {
     if (!session.pending || session.resourceId === exceptResourceId) continue;
     if (session.element) session.element.remove();
+    fileTransferWorkspaces.forgetTab(session.resourceId, session.id);
     state.sessions.delete(session.id);
     forgetSessionFocus(session.id);
     if (state.activeSessionId === session.id) setActiveSession(lastFocusedSessionID());
@@ -1764,6 +1766,7 @@ async function attachStartedSession(sessionID, resource, kind = 'ssh', replaceSe
 function createSession(sessionID, resource, kind = 'ssh', replaceSessionID = '') {
   const pending = pendingSessionForResource(resource.id);
   if (pending?.pending) {
+    fileTransferWorkspaces.replaceTab(resource.id, pending.id, sessionID);
     pending.element.remove();
     state.sessions.delete(pending.id);
   }
@@ -1806,6 +1809,7 @@ function createSession(sessionID, resource, kind = 'ssh', replaceSessionID = '')
     focusActiveTerminal();
   } catch (error) {
     state.sessions.delete(sessionID);
+    fileTransferWorkspaces.forgetTab(resource.id, sessionID);
     terminalController.dispose(view);
     throw error;
   }

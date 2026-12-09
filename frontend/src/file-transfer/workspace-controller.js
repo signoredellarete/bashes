@@ -10,8 +10,8 @@ export function createFileTransferWorkspaceController({
   onIndicatorChange = () => {},
 }) {
   const workspaces = new Map();
-  const backgroundResourceIds = new Set();
   let activeResourceId = null;
+  let activeTabId = null;
 
   async function open(resource, tabId) {
     const root = shell.workspaceRoot();
@@ -21,7 +21,7 @@ export function createFileTransferWorkspaceController({
     let workspace = workspaces.get(resource.id);
     if (!workspace) {
       const element = createElement(resource);
-      workspace = { active: false, element, resource, unmount: () => {} };
+      workspace = { active: false, backgroundTabs: new Set(), element, resource, unmount: () => {} };
       element.addEventListener('bashes-file-transfer-active', (event) => {
         workspace.active = Boolean(event.detail?.active);
         renderIndicator();
@@ -40,8 +40,7 @@ export function createFileTransferWorkspaceController({
       }
     }
 
-    workspace.tabId = tabId;
-    show(resource.id);
+    show(resource.id, tabId);
     return true;
   }
 
@@ -53,28 +52,31 @@ export function createFileTransferWorkspaceController({
       notify('File transfer continues in background.');
       return true;
     }
-    if (workspace) destroy(activeResourceId);
+    if (workspace && !workspace.backgroundTabs.size) destroy(activeResourceId);
     hide();
     return true;
   }
 
   function background() {
-    if (activeResourceId) backgroundResourceIds.add(activeResourceId);
+    if (activeTabId != null) workspaces.get(activeResourceId)?.backgroundTabs.add(activeTabId);
     hide();
     renderIndicator();
   }
 
   function hide() {
+    activeResourceId = null;
+    activeTabId = null;
     shell.hide();
     restoreFocus();
   }
 
-  function show(resourceId) {
+  function show(resourceId, tabId) {
     for (const [id, workspace] of workspaces) {
       workspace.element.hidden = id !== resourceId;
     }
     activeResourceId = resourceId;
-    backgroundResourceIds.delete(resourceId);
+    activeTabId = tabId;
+    workspaces.get(resourceId).backgroundTabs.delete(tabId);
     renderIndicator();
   }
 
@@ -85,8 +87,10 @@ export function createFileTransferWorkspaceController({
     workspace.unmount?.();
     workspace.element.remove();
     workspaces.delete(resourceId);
-    backgroundResourceIds.delete(resourceId);
-    if (activeResourceId === resourceId) activeResourceId = null;
+    if (activeResourceId === resourceId) {
+      activeResourceId = null;
+      activeTabId = null;
+    }
     renderIndicator();
   }
 
@@ -101,22 +105,28 @@ export function createFileTransferWorkspaceController({
 
   function indicator(resourceId, tabId) {
     const workspace = workspaces.get(resourceId);
-    const backgrounded = backgroundResourceIds.has(resourceId) && workspace?.tabId === tabId;
+    const backgrounded = workspace?.backgroundTabs.has(tabId) ?? false;
     return { backgrounded, active: backgrounded && workspace.active };
   }
 
   function replaceTab(resourceId, previousId, nextId) {
     const workspace = workspaces.get(resourceId);
-    if (workspace && workspace.tabId === previousId) workspace.tabId = nextId;
+    if (workspace?.backgroundTabs.delete(previousId)) workspace.backgroundTabs.add(nextId);
+    if (activeResourceId === resourceId && activeTabId === previousId) activeTabId = nextId;
+  }
+
+  function forgetTab(resourceId, tabId) {
+    workspaces.get(resourceId)?.backgroundTabs.delete(tabId);
+    if (activeResourceId === resourceId && activeTabId === tabId) activeTabId = null;
   }
 
   function snapshot() {
     return {
       activeResourceId,
-      backgroundResourceIds: [...backgroundResourceIds],
+      backgroundResourceIds: [...workspaces.keys()].filter(id => workspaces.get(id).backgroundTabs.size),
       workspaceResourceIds: [...workspaces.keys()],
     };
   }
 
-  return { background, closeAll, destroy, hide, indicator, open, replaceTab, requestClose, show, snapshot };
+  return { background, closeAll, destroy, forgetTab, hide, indicator, open, replaceTab, requestClose, show, snapshot };
 }
