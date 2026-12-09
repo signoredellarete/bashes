@@ -60,7 +60,7 @@ Queste istruzioni valgono per tutto il repository.
 ## Preview build e release GitHub
 
 - Usare `.github/workflows/build-desktop.yml` per le build desktop eseguite da GitHub Actions.
-- Durante lo sviluppo su un feature o fix branch, creare una preview build solo quando richiesta dall'utente e senza creare tag o release.
+- Dopo ogni modifica completata su un feature o fix branch, avviare una preview build senza attendere una richiesta separata, salvo indicazione esplicita di non fare la build. Non creare tag o release.
 - Un normale push di un feature o fix branch non avvia il workflow: non dichiarare avviata la build finche' non e' stato applicato il trigger temporaneo descritto sotto.
 - Per avviare una preview build usando esclusivamente Git:
   1. aggiungere temporaneamente il nome esatto del feature branch a `on.push.branches` in `build-desktop.yml`;
