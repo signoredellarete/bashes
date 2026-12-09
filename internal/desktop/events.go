@@ -12,6 +12,7 @@ const (
 	EventDatabaseImported = "database:imported"
 	EventHostsFilePreview = "database:hosts-file-preview"
 	EventOpenSettings     = "app:settings"
+	EventOpenPlugins      = "app:plugins"
 	EventOpenSSHKeys      = "app:ssh-keys"
 	EventOpenAbout        = "app:about"
 	EventUpdateCheck      = "app:update-check"

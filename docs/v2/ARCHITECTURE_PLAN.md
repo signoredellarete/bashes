@@ -47,7 +47,7 @@ Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
 | 2 - Runtime manager | Complete | Native runtimes have backend ownership, common lifecycle state and deterministic cleanup tests. |
 | 3 - Frontend modularization | In progress | Desktop APIs, feature surfaces, shared interactions, CSS and Files workspace ownership are extracted; bootstrap orchestration remains. |
 | 4 - Transfer reliability | Complete | Conflicts, rollback, bounded traversal, structured errors, retry and ETA have deterministic contracts and tests. |
-| 5 - Plugin foundation | Complete | Discovery, compatibility, explicit enablement, permissions, protocol supervision and Settings UI have tested contracts. |
+| 5 - Plugin foundation | Complete | Discovery, compatibility, explicit enablement, permissions, protocol supervision and the dedicated Plugins menu have tested contracts. |
 | 6 - First optional plugin | Not started | Depends on the completed plugin permission and installation model. |
 | 7 - Framework and release decision | Not started | Deferred until v1 feature parity is preserved by the modular core. |
 
@@ -102,7 +102,7 @@ Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
   from DOM rendering and covered by unit tests;
 - the complete Settings panel is mounted as a Svelte feature with a tested pure
   model and workflow controller; terminal preview, cancel rollback, browser
-  preferences and plugin authorization keep explicit application contracts;
+  preferences keep explicit application contracts; plugin authorization is managed separately;
 - shared confirmation and application-message overlays are mounted as one
   Svelte feature while preserving focus restoration, Escape handling and the
   existing modal call sites; error notifications and their lifecycle now use
@@ -159,7 +159,7 @@ Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
   and tested normalization as SSH sessions and tunnels, with browser launch and
   host-key confirmation still delegated to application callbacks;
 - plugin manifest validation, discovery, compatibility, explicit enablement,
-  handshake and bounded process supervision are tested; Settings reports
+  handshake and bounded process supervision are tested; the Plugins panel reports
   unavailable packages and permissions without launching plugin processes;
 - plugin package details are documented in
   [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md).
@@ -454,7 +454,7 @@ tested outcomes and useful diagnostics.
 - [x] Implement discovery, enable/disable and compatibility reporting.
 - [x] Implement process handshake, health, cancellation and shutdown.
 - [x] Ship a repository-local fixture plugin and failure-isolation tests.
-- [x] Add a minimal plugin settings screen only after backend behavior is stable.
+- [x] Expose plugin management in its own native menu and panel.
 
 Exit condition: a crashing or incompatible fixture is contained and explained
 without affecting SSH sessions or persisted data.

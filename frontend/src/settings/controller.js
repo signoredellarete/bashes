@@ -13,10 +13,7 @@ export function createSettingsController({
   fontOptions,
   limits,
   loadBrowserSettings,
-  getPluginInventory,
   saveBrowserSettings,
-  setPluginEnabled,
-  confirmPluginEnable,
   persistTerminalSettings,
   applyTerminalSettings,
   restoreFocus,
@@ -29,8 +26,7 @@ export function createSettingsController({
 
   async function open() {
     try {
-      const [, inventory] = await Promise.all([loadBrowserSettings(), getPluginInventory()]);
-      state.pluginInventory = inventory;
+      await loadBrowserSettings();
     } catch (error) {
       notifyError(`Could not load settings: ${errorMessage(error)}`);
     }
@@ -56,7 +52,6 @@ export function createSettingsController({
   }
 
   async function submit(values) {
-    if (!await applyPlugins(values.plugins)) return false;
     state.terminalFontSize = clampNumber(
       values.terminalFontSize,
       limits.min,
@@ -92,42 +87,6 @@ export function createSettingsController({
     persistTerminalSettings(state);
     applyTerminalSettings(state);
     if (panel.isOpen()) render();
-  }
-
-  async function loadPlugins() {
-    state.pluginInventory = await getPluginInventory();
-  }
-
-  async function applyPlugins(requested = []) {
-    const current = new Map((state.pluginInventory.plugins ?? []).map((plugin) => [plugin.id, plugin]));
-    const changes = requested.filter((plugin) => current.get(plugin.id)?.enabled !== plugin.enabled);
-    const enabling = changes.filter((plugin) => plugin.enabled);
-    if (enabling.length > 0 && !await confirmPluginEnable(enabling)) return false;
-
-    const applied = [];
-    try {
-      for (const plugin of changes) {
-        await setPluginEnabled(plugin.id, plugin.enabled);
-        applied.push({ id: plugin.id, enabled: !plugin.enabled });
-      }
-      await loadPlugins();
-      return true;
-    } catch (error) {
-      for (const plugin of applied.reverse()) {
-        try {
-          await setPluginEnabled(plugin.id, plugin.enabled);
-        } catch {
-          // The inventory reload below exposes any rollback failure.
-        }
-      }
-      try {
-        await loadPlugins();
-      } catch {
-        // Preserve the original settings error.
-      }
-      notifyError(`Could not save plugin settings: ${errorMessage(error)}`);
-      return false;
-    }
   }
 
   return { adjustFontSize, close, open, preview, render, submit };

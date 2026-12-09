@@ -17,6 +17,7 @@ export function registerRuntimeEvents({
   restoreFocus,
   showHostsFilePreview,
   openSettings,
+  openPlugins,
   openSSHKeys,
   showAbout,
   showUpdate,
@@ -83,6 +84,7 @@ export function registerRuntimeEvents({
   });
   on(events.hostsFilePreview, showHostsFilePreview);
   on(events.openSettings, openSettings);
+  on(events.openPlugins, openPlugins);
   on(events.openSSHKeys, openSSHKeys);
   on(events.openAbout, showAbout);
   on(events.updateCheck, (event) => {

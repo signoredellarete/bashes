@@ -11,6 +11,7 @@ export const RUNTIME_EVENT = Object.freeze({
   hostsFileImported: 'database:hosts-file-imported',
   hostsFilePreview: 'database:hosts-file-preview',
   openSettings: 'app:settings',
+  openPlugins: 'app:plugins',
   openSSHKeys: 'app:ssh-keys',
   openAbout: 'app:about',
   updateCheck: 'app:update-check',

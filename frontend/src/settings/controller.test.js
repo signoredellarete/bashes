@@ -46,39 +46,10 @@ describe('settings controller', () => {
     );
   });
 
-  it('does not enable plugins when confirmation is rejected', async () => {
-    const test = harness({ confirmPluginEnable: vi.fn(async () => false) });
-    const saved = await test.controller.submit({
-      terminalFontSize: '14', terminalScrollback: '100000', terminalFontFamily: 'monospace',
-      terminalCopyOnSelect: true, webAppBrowser: '', customBrowserPath: '',
-      plugins: [{ id: 'org.bashes.test', name: 'Test', enabled: true, permissions: [] }],
-    });
-
-    expect(saved).toBe(false);
-    expect(test.dependencies.setPluginEnabled).not.toHaveBeenCalled();
-    expect(test.dependencies.saveBrowserSettings).not.toHaveBeenCalled();
-  });
-
-  it('rolls back plugin changes when a later change fails', async () => {
-    const plugins = [
-      { id: 'org.bashes.one', name: 'One', enabled: false, available: true },
-      { id: 'org.bashes.two', name: 'Two', enabled: false, available: true },
-    ];
-    const setPluginEnabled = vi.fn()
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error('write failed'))
-      .mockResolvedValueOnce({});
-    const test = harness({ setPluginEnabled });
-    test.state.pluginInventory.plugins = plugins;
-
-    const saved = await test.controller.submit({
-      terminalFontSize: '14', terminalScrollback: '100000', terminalFontFamily: 'monospace',
-      terminalCopyOnSelect: true, webAppBrowser: '', customBrowserPath: '',
-      plugins: plugins.map((plugin) => ({ ...plugin, enabled: true })),
-    });
-
-    expect(saved).toBe(false);
-    expect(setPluginEnabled).toHaveBeenNthCalledWith(3, 'org.bashes.one', false);
-    expect(test.dependencies.notifyError).toHaveBeenCalledWith('Could not save plugin settings: write failed');
+  it('opens Settings without scanning plugins', async () => {
+    const test = harness();
+    await test.controller.open();
+    expect(test.dependencies.panel.open).toHaveBeenCalledOnce();
+    expect(test.dependencies.getPluginInventory).not.toHaveBeenCalled();
   });
 });

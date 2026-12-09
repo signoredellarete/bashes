@@ -54,6 +54,9 @@ import { mountResourcePanel } from './resources/mount.js';
 import { resourcePanelData } from './resources/panel-model.js';
 import { mountSettingsPanel } from './settings/mount.js';
 import { createSettingsController } from './settings/controller.js';
+import { mount } from 'svelte';
+import PluginsPanel from './plugins/PluginsPanel.svelte';
+import { createPluginPreferences } from './plugins/preferences.js';
 import { mountTagPanel } from './tags/mount.js';
 import { mountTagFilters } from './tags/filters-mount.js';
 import { tagFilterData } from './tags/filter-model.js';
@@ -348,6 +351,7 @@ app.innerHTML = `
   <div id="tunnel-panel-root" class="overlay-root"></div>
 
   <div id="settings-root" class="overlay-root"></div>
+  <div id="plugins-root" class="overlay-root"></div>
   <div id="app-overlays-root" class="app-overlays-root"></div>
 
   <div id="file-transfer-shell-root" class="overlay-root"></div>
@@ -436,7 +440,7 @@ fileTransferWorkspaces = createFileTransferWorkspaceController({
   resolveConflict: (conflict, index, total) => appOverlays.fileConflict({ ...conflict, index, total }),
   notify: (message) => writeNotice(message),
   restoreFocus: () => restoreTerminalFocusAfterOverlay(),
-  onIndicatorChange: (indicator) => renderFileTransferBackgroundIndicator(indicator),
+  onIndicatorChange: () => renderFileTransferBackgroundIndicator(),
 });
 const tagPanel = mountTagPanel(document.querySelector('#tag-panel-root'), {
   oncreate: (name) => createManagedTag(name),
@@ -552,19 +556,7 @@ settingsController = createSettingsController({
   fontOptions: TERMINAL_FONT_FAMILY_OPTIONS,
   limits: { min: MIN_TERMINAL_FONT_SIZE, max: MAX_TERMINAL_FONT_SIZE },
   loadBrowserSettings: () => loadWebAppBrowserSettings(),
-  getPluginInventory: () => apiGetPluginInventory(),
   saveBrowserSettings: (settings) => apiSaveWebAppBrowserSettings(settings),
-  setPluginEnabled: (id, enabled) => apiSetPluginEnabled(id, enabled),
-  confirmPluginEnable: (plugins) => {
-    const permissions = [...new Set(plugins.flatMap((plugin) => plugin.permissions ?? []))];
-    return openConfirmModal({
-      kicker: 'Plugins',
-      title: `Enable ${plugins.length === 1 ? plugins[0].name : `${plugins.length} plugins`}?`,
-      message: `Plugins are native programs and are not sandboxed.${permissions.length ? ` Requested permissions: ${permissions.join(', ')}.` : ''}`,
-      confirmLabel: 'Enable',
-      danger: false,
-    });
-  },
   persistTerminalSettings: (settings) => persistTerminalSettings(localStorage, settings),
   applyTerminalSettings: (settings, { focus = true } = {}) => {
     terminalController.applySettings(settings);
@@ -574,6 +566,29 @@ settingsController = createSettingsController({
   restoreFocus: () => restoreTerminalFocusAfterOverlay(),
   notifyError: (message) => writeNotice(message, 'error'),
   notifySuccess: (message) => writeNotice(message),
+});
+
+const pluginsPanel = mount(PluginsPanel, {
+  target: document.querySelector('#plugins-root'),
+  props: {
+    load: apiGetPluginInventory,
+    restoreFocus: restoreTerminalFocusAfterOverlay,
+    notifyError: (message) => writeNotice(message, 'error'),
+    save: createPluginPreferences({
+      setPluginEnabled: apiSetPluginEnabled,
+      notifyError: (message) => writeNotice(message, 'error'),
+      confirmPluginEnable: (plugins) => {
+        const permissions = [...new Set(plugins.flatMap(plugin => plugin.permissions ?? []))];
+        return openConfirmModal({
+          kicker: 'Plugins',
+          title: `Enable ${plugins.map(plugin => plugin.name).join(', ')}?`,
+          message: `Plugins are native programs and are not sandboxed.${permissions.length ? ` Requested permissions: ${permissions.join(', ')}.` : ''}`,
+          confirmLabel: 'Enable',
+          danger: false,
+        });
+      },
+    }),
+  },
 });
 
 window.addEventListener('resize', () => {
@@ -607,7 +622,8 @@ registerRuntimeEvents({
   loadTunnels,
   restoreFocus: restoreTerminalFocusAfterOverlay,
   showHostsFilePreview: (result) => menuActions.showHostsPreview(result),
-  openSettings: () => settingsController.open(),
+  openSettings: () => { if (!pluginsPanel.isOpen()) settingsController.open(); },
+  openPlugins: () => { if (!settingsPanel.isOpen()) pluginsPanel.open(); },
   openSSHKeys: () => openKeysPanel({ allowInstall: false }),
   showAbout: (info) => menuActions.showAbout(info),
   showUpdate: (info, manual) => updateController.show(info, manual),
@@ -670,6 +686,8 @@ window.addEventListener('keydown', (event) => {
     resolveConfirmModal(false);
   } else if (event.key === 'Escape' && appOverlays.isAppOpen()) {
     closeAppModal();
+  } else if (event.key === 'Escape' && pluginsPanel.isOpen()) {
+    pluginsPanel.close();
   } else if (event.key === 'Escape' && settingsPanel.isOpen()) {
     settingsController.close();
   } else if (event.key === 'Escape' && tagPanel.isOpen()) {
@@ -1769,6 +1787,7 @@ function createSession(sessionID, resource, kind = 'ssh', replaceSessionID = '')
       closed: false,
     };
     if (replacedSession) {
+      fileTransferWorkspaces.replaceTab(resource.id, replaceSessionID, sessionID);
       state.sessions = replaceSession(state.sessions, replaceSessionID, nextSession);
       terminalOutput.discard(replaceSessionID);
       forgetSessionFocus(replaceSessionID);
@@ -1967,7 +1986,7 @@ async function openFileTransferModal() {
   if (!selected) return;
   if (isLocalResource(selected)) return;
   try {
-    await fileTransferWorkspaces.open(selected);
+    await fileTransferWorkspaces.open(selected, state.activeSessionId);
   } catch (error) {
     writeNotice(`Could not open Files: ${errorDetail(error)}`, 'error');
   }
@@ -1986,7 +2005,8 @@ function confirmFileTransferCancellation(job) {
   });
 }
 
-function renderFileTransferBackgroundIndicator({ backgrounded = false, active = false } = {}) {
+function renderFileTransferBackgroundIndicator() {
+  const { backgrounded, active } = fileTransferWorkspaces.indicator(state.selectedId, state.activeSessionId);
   const button = document.querySelector('#open-file-transfer');
   if (!button) return;
   const label = active
@@ -2000,6 +2020,7 @@ function renderFileTransferBackgroundIndicator({ backgrounded = false, active = 
 }
 
 function renderSelection() {
+  renderFileTransferBackgroundIndicator();
   sidebarResources.setSelection(state.selectedId);
 
   const selected = findResource(state.selectedId);

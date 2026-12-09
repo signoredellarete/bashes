@@ -48,7 +48,23 @@ describe('file transfer workspace controller', () => {
       backgroundResourceIds: ['host-1'],
       workspaceResourceIds: ['host-1'],
     });
-    expect(test.indicators.at(-1)).toEqual({ active: true, backgrounded: true });
+    expect(test.controller.indicator(resource.id)).toEqual({ active: true, backgrounded: true });
+  });
+
+  it('shows the badge only on the owning tab and reuses the workspace when reopened', async () => {
+    const { controller, elements } = harness();
+    await controller.open(resource, 'tab1');
+    controller.background();
+    expect(controller.indicator(resource.id, 'tab1').backgrounded).toBe(true);
+    expect(controller.indicator(resource.id, 'tab2').backgrounded).toBe(false);
+    expect(controller.indicator('other-host', 'tab1').backgrounded).toBe(false);
+    controller.replaceTab(resource.id, 'tab1', 'reconnected');
+    expect(controller.indicator(resource.id, 'reconnected').backgrounded).toBe(true);
+    await controller.open(resource, 'tab2');
+    controller.background();
+    expect(elements).toHaveLength(1);
+    expect(controller.indicator(resource.id, 'tab2').backgrounded).toBe(true);
+    expect(controller.indicator(resource.id, 'reconnected').backgrounded).toBe(false);
   });
 
   it('keeps an active workspace open when backgrounding is rejected', async () => {

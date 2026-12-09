@@ -836,6 +836,10 @@ func (a *App) openSettingsFromMenu() {
 	a.emitData(desktop.EventOpenSettings, map[string]bool{"open": true})
 }
 
+func (a *App) openPluginsFromMenu() {
+	a.emitData(desktop.EventOpenPlugins, map[string]bool{"open": true})
+}
+
 func (a *App) openSSHKeysFromMenu() {
 	a.emitData(desktop.EventOpenSSHKeys, map[string]bool{"allowInstall": false})
 }

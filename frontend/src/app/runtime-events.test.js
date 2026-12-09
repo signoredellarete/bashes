@@ -7,7 +7,7 @@ function harness() {
     sshOutput: 'ssh-output', sshStatus: 'ssh-status', sshClosed: 'ssh-closed', sshTunnelClosed: 'tunnel-closed',
     webAppClosed: 'webapp-closed', webAppStatus: 'webapp-status', databaseExported: 'db-exported',
     databaseImported: 'db-imported', hostsFileImported: 'hosts-imported', hostsFilePreview: 'hosts-preview',
-    openSettings: 'open-settings', openSSHKeys: 'open-keys', openAbout: 'open-about', updateCheck: 'update-check',
+    openPlugins: 'open-plugins', openSettings: 'open-settings', openSSHKeys: 'open-keys', openAbout: 'open-about', updateCheck: 'update-check',
   };
   const state = {
     sessions: new Map(), tunnels: new Map(),
@@ -18,7 +18,7 @@ function harness() {
     decodeSSHOutput: vi.fn(() => new Uint8Array([1])), writeSSHOutput: vi.fn(), discardSSHOutput: vi.fn(), markSessionClosed: vi.fn(),
     renderHosts: vi.fn(), renderTunnelStatus: vi.fn(), renderSelection: vi.fn(), writeNotice: vi.fn(),
     clearSessions: vi.fn(), closeFileTransfers: vi.fn(), refreshHosts: vi.fn(), loadTunnels: vi.fn(),
-    restoreFocus: vi.fn(), showHostsFilePreview: vi.fn(), openSettings: vi.fn(), openSSHKeys: vi.fn(),
+    restoreFocus: vi.fn(), showHostsFilePreview: vi.fn(), openPlugins: vi.fn(), openSettings: vi.fn(), openSSHKeys: vi.fn(),
     showAbout: vi.fn(), showUpdate: vi.fn(), showUpdateError: vi.fn(),
   };
   registerRuntimeEvents(dependencies);
@@ -26,6 +26,13 @@ function harness() {
 }
 
 describe('runtime event registration', () => {
+  it('opens plugin management independently of Settings', () => {
+    const test = harness();
+    test.handlers.get(test.events.openPlugins)();
+    expect(test.dependencies.openPlugins).toHaveBeenCalledOnce();
+    expect(test.dependencies.openSettings).not.toHaveBeenCalled();
+  });
+
   it('updates Web App runtime state before rendering', () => {
     const test = harness();
     test.handlers.get(test.events.webAppStatus)({ webAppId: 'app-1', runtimeId: 'run-1', tunnelActive: true });

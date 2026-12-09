@@ -13,7 +13,7 @@ export function createFileTransferWorkspaceController({
   const backgroundResourceIds = new Set();
   let activeResourceId = null;
 
-  async function open(resource) {
+  async function open(resource, tabId) {
     const root = shell.workspaceRoot();
     if (!root) return false;
 
@@ -40,6 +40,7 @@ export function createFileTransferWorkspaceController({
       }
     }
 
+    workspace.tabId = tabId;
     show(resource.id);
     return true;
   }
@@ -95,11 +96,18 @@ export function createFileTransferWorkspaceController({
   }
 
   function renderIndicator() {
-    const backgrounded = backgroundResourceIds.size > 0;
-    const active = [...backgroundResourceIds].some(
-      (resourceId) => workspaces.get(resourceId)?.active,
-    );
-    onIndicatorChange({ active, backgrounded });
+    onIndicatorChange();
+  }
+
+  function indicator(resourceId, tabId) {
+    const workspace = workspaces.get(resourceId);
+    const backgrounded = backgroundResourceIds.has(resourceId) && workspace?.tabId === tabId;
+    return { backgrounded, active: backgrounded && workspace.active };
+  }
+
+  function replaceTab(resourceId, previousId, nextId) {
+    const workspace = workspaces.get(resourceId);
+    if (workspace && workspace.tabId === previousId) workspace.tabId = nextId;
   }
 
   function snapshot() {
@@ -110,5 +118,5 @@ export function createFileTransferWorkspaceController({
     };
   }
 
-  return { background, closeAll, destroy, hide, open, requestClose, show, snapshot };
+  return { background, closeAll, destroy, hide, indicator, open, replaceTab, requestClose, show, snapshot };
 }

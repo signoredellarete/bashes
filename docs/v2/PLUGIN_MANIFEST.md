@@ -2,7 +2,7 @@
 
 This document records the initial Bashes 2 plugin package contract. Plugin
 packages are installed manually and remain disabled until the user explicitly
-enables them in Settings.
+enables them under Plugins > Manage Plugins.
 
 Each plugin is stored in its own directory and contains a `manifest.json` plus
 one or more platform executables. The plugin root is the `plugins` directory
@@ -47,7 +47,7 @@ Initial permissions are:
 - `process.launch`
 - `runtime-data.write`
 
-Declaring a permission does not grant it. Settings displays the requested
+Declaring a permission does not grant it. The Plugins panel displays the requested
 permissions and requires explicit confirmation before enabling a plugin.
 Enablement records trust but does not start the executable automatically;
 capability integrations must start their plugin on demand.

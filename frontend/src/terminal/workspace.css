@@ -217,6 +217,7 @@ html.sorting-tags * {
   background: #101418;
 }
 
+#plugins-form,
 #settings-form {
   max-height: 100vh;
   overflow-y: auto;
