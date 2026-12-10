@@ -429,6 +429,9 @@ Exit condition: no native resource relies on frontend cleanup for correctness.
 - [x] Extract terminal tabs, xterm lifecycle, resizing and focus management.
 - [x] Centralize tab activation and focus fallback when closing a tab or
   discarding a temporary selection, with headless state tests.
+- [x] Extract terminal tab attachment and replacement; preserve the reconnect
+  target across password prompts, keep its Files workspace and avoid stealing
+  focus from a different tab while reconnecting.
 - [x] Extract the file-transfer modal shell around the existing Svelte file
   manager and transfer queue.
 - [x] Extract SSH key inventory, generation, import and installation views.

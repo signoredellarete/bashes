@@ -76,9 +76,9 @@ import {
   realSessionsForResource as realSessionsForResourceFromState,
   removeSession,
   orderSessions,
-  replaceSession,
   sessionsForResource as sessionsForResourceFromState,
 } from './session-state.js';
+import { attachTerminalTab } from './terminal/attach-session.js';
 import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
@@ -881,7 +881,7 @@ function closeWebAppPanel() {
   restoreTerminalFocusAfterOverlay();
 }
 
-async function submitConnect({ resourceId, input }) {
+async function submitConnect({ resourceId, input, reconnectId }) {
   const selected = findResource(resourceId)?.resource;
   if (!selected) return;
   if (isLocalResource(selected)) {
@@ -898,7 +898,7 @@ async function submitConnect({ resourceId, input }) {
         ...input,
         resourceId: selected.id,
       }, selected, 'Trust and connect');
-      await attachStartedSession(sessionID, selected);
+      await attachStartedSession(sessionID, selected, 'ssh', reconnectId);
       closeConnectPanel();
       await refreshHosts();
       scheduleTerminalFit();
@@ -969,14 +969,16 @@ async function quickConnect(resource, { failureSessionID = '' } = {}) {
       writeNotice(message);
       if (isLocalResource(resource)) {
         const pending = pendingSessionForResource(resource.id);
-        if (pending) removeSessionFromUI(pending.id);
+        if (!failureSessionID && pending) removeSessionFromUI(pending.id);
         return null;
       }
       if (isAuthError(error)) {
-        await openConnectPanel(message, 'error');
+        if (state.selectedId === resource.id && (!failureSessionID || state.activeSessionId === failureSessionID)) {
+          await openConnectPanel(message, 'error', failureSessionID);
+        }
       } else {
         const pending = pendingSessionForResource(resource.id);
-        const failedSession = pending ?? state.sessions.get(failureSessionID);
+        const failedSession = failureSessionID ? state.sessions.get(failureSessionID) : pending;
         if (failedSession) markSessionConnectionFailed(failedSession.id, resource, message);
       }
       return null;
@@ -1350,7 +1352,7 @@ function markSessionConnectionFailed(sessionID, resource, message) {
   session.kind = 'ssh';
   session.closed = true;
   session.pending = false;
-  session.title = resource.hostname;
+  if (!session.ordinal) session.title = resource.hostname;
   session.target = resourceTarget(resource);
   session.terminal.options.disableStdin = true;
   session.element.classList.remove('pending-pane');
@@ -1764,56 +1766,14 @@ async function attachStartedSession(sessionID, resource, kind = 'ssh', replaceSe
   }
 }
 
-function createSession(sessionID, resource, kind = 'ssh', replaceSessionID = '') {
-  const pending = pendingSessionForResource(resource.id);
-  if (pending?.pending) {
-    fileTransferWorkspaces.replaceTab(resource.id, pending.id, sessionID);
-    pending.element.remove();
-    state.sessions.delete(pending.id);
-  }
-  const replacedSession = replaceSessionID ? state.sessions.get(replaceSessionID) : null;
-  const ordinal = replacedSession?.ordinal ?? realSessionsForResource(resource.id).length + 1;
-
-  let view;
-  try {
-    view = terminalController.createTerminal(sessionID, kind);
-
-    const nextSession = {
-      id: sessionID,
-      resourceId: resource.id,
-      title: sessionTitle(resource.hostname, ordinal),
-      ordinal,
-      target: resourceTarget(resource),
-      kind,
-      terminal: view.terminal,
-      fitAddon: view.fitAddon,
-      element: view.element,
-      closed: false,
-    };
-    if (replacedSession) {
-      fileTransferWorkspaces.replaceTab(resource.id, replaceSessionID, sessionID);
-      state.sessions = replaceSession(state.sessions, replaceSessionID, nextSession);
-      terminalOutput.discard(replaceSessionID);
-      forgetSessionFocus(replaceSessionID);
-      if (state.lastSessionByResource.get(replacedSession.resourceId) === replaceSessionID) {
-        state.lastSessionByResource.delete(replacedSession.resourceId);
-      }
-      terminalController.dispose(replacedSession);
-    } else {
-      state.sessions.set(sessionID, nextSession);
-    }
-    terminalOutput.flush(sessionID);
-    setActiveSession(sessionID);
-    renderTabs();
-    renderSelection();
-    scheduleTerminalFit();
-    focusActiveTerminal();
-  } catch (error) {
-    state.sessions.delete(sessionID);
-    fileTransferWorkspaces.forgetTab(resource.id, sessionID);
-    terminalController.dispose(view);
-    throw error;
-  }
+function createSession(sessionID, resource, kind, replaceSessionID) {
+  const active = attachTerminalTab({
+    state, terminals: terminalController, files: fileTransferWorkspaces, output: terminalOutput,
+  }, sessionID, resource, kind, resourceTarget(resource), replaceSessionID);
+  renderTabs();
+  renderSelection();
+  scheduleTerminalFit();
+  if (active) focusActiveTerminal();
 }
 
 function renderTabs() {
@@ -1904,7 +1864,7 @@ function closeResourcePanel() {
   restoreTerminalFocusAfterOverlay();
 }
 
-async function openConnectPanel(statusMessage = '', statusKind = '') {
+async function openConnectPanel(statusMessage = '', statusKind = '', reconnectId = '') {
   const selected = findResource(state.selectedId)?.resource;
   if (!selected) return;
   if (isLocalResource(selected)) {
@@ -1922,7 +1882,8 @@ async function openConnectPanel(statusMessage = '', statusKind = '') {
     }
   }
   const realSessionCount = realSessionsForResource(selected.id).length;
-  connectPanel.open(connectPanelData({
+  if (reconnectId && state.activeSessionId !== reconnectId) return;
+  connectPanel.open({ reconnectId, ...connectPanelData({
     resource: selected,
     keys: state.keys,
     sessionCount: realSessionCount,
@@ -1932,7 +1893,7 @@ async function openConnectPanel(statusMessage = '', statusKind = '') {
     forcePassword: statusKind === 'error'
       && isAuthMessage(statusMessage)
       && (!selected.auth?.method || selected.auth.method === 'password'),
-  }));
+  }) });
 }
 
 function closeConnectPanel() {
@@ -2459,10 +2420,6 @@ function preferredSessionForResource(resourceId) {
 	return preferredSessionForResourceFromState(state.sessions, state.lastSessionByResource, resourceId);
 }
 
-function sessionTitle(hostname, ordinal) {
-  return ordinal > 1 ? `${hostname} #${ordinal}` : hostname;
-}
-
 async function openInitialLocalSession() {
   if (!state.localShellSupported || state.sessions.size > 0) return;
   await quickConnect(localResource());
@@ -2499,18 +2456,11 @@ async function reconnectClosedSession(sessionID) {
     writeNotice(`Cannot reconnect ${session.title}: resource no longer exists.`);
     return;
   }
-  const replacementSessionID = await quickConnect(resource, { failureSessionID: sessionID });
-  if (replacementSessionID && state.sessions.has(sessionID)) {
-    removeSessionFromUI(sessionID);
-  }
+  await quickConnect(resource, { failureSessionID: sessionID });
 }
 
 function setActiveSession(sessionID) {
   activateSession(state, sessionID);
-}
-
-function forgetSessionFocus(sessionID) {
-  state.sessionFocusHistory = state.sessionFocusHistory.filter((id) => id !== sessionID);
 }
 
 async function withBusy(task) {

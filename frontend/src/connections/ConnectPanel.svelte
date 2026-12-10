@@ -51,6 +51,7 @@
     event.preventDefault();
     if (busy) return;
     onsubmit?.({
+      reconnectId: panel.reconnectId,
       resourceId: panel.resourceId,
       input: {
         resourceId: panel.resourceId,
