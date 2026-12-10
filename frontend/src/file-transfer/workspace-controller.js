@@ -1,132 +1,99 @@
 export function createFileTransferWorkspaceController({
-  shell,
-  createElement,
-  mountWorkspace,
-  confirmBackground,
-  confirmCancellation,
-  resolveConflict,
-  notify = () => {},
-  restoreFocus = () => {},
-  onIndicatorChange = () => {},
+  shell, createElement, mountWorkspace, confirmBackground, confirmCancellation, resolveConflict,
+  notify = () => {}, restoreFocus = () => {}, onIndicatorChange = () => {},
 }) {
   const workspaces = new Map();
-  let activeResourceId = null;
-  let activeTabId = null;
+  let visible = null;
 
   async function open(resource, tabId) {
     const root = shell.workspaceRoot();
-    if (!root) return false;
-
-    shell.open(`${resource.user}@${resource.ip || resource.hostname}:${resource.port}`);
-    let workspace = workspaces.get(resource.id);
+    if (!tabId || !root) return false;
+    let workspace = workspaces.get(tabId);
     if (!workspace) {
       const element = createElement(resource);
-      workspace = { active: false, backgroundTabs: new Set(), element, resource, unmount: () => {} };
+      workspace = { tabId, resourceId: resource.id, element, active: false, disposed: false };
+      workspaces.set(tabId, workspace);
       element.addEventListener('bashes-file-transfer-active', (event) => {
         workspace.active = Boolean(event.detail?.active);
-        renderIndicator();
+        onIndicatorChange();
       });
       root.append(element);
-      workspaces.set(resource.id, workspace);
-      try {
-        workspace.unmount = await mountWorkspace(element, resource, {
-          confirmCancellation,
-          resolveConflict,
-        });
-      } catch (error) {
-        destroy(resource.id);
-        hide();
-        throw error;
-      }
+      workspace.ready = Promise.resolve().then(async () => {
+        if (workspace.disposed) return;
+        const unmount = await mountWorkspace(element, resource, { confirmCancellation, resolveConflict });
+        if (workspace.disposed) unmount();
+        else workspace.unmount = unmount;
+      });
     }
 
-    show(resource.id, tabId);
-    return true;
-  }
-
-  async function requestClose() {
-    const workspace = workspaces.get(activeResourceId);
-    if (workspace?.active) {
-      if (!await confirmBackground()) return false;
-      background();
-      notify('File transfer continues in background.');
-      return true;
+    if (visible) visible.element.hidden = true;
+    visible = workspace;
+    workspace.element.hidden = false;
+    shell.open(`${resource.user}@${resource.ip || resource.hostname}:${resource.port}`);
+    onIndicatorChange();
+    try {
+      await workspace.ready;
+      return !workspace.disposed;
+    } catch (error) {
+      if (!workspace.disposed) dispose(workspace);
+      throw error;
     }
-    if (workspace && !workspace.backgroundTabs.size) destroy(activeResourceId);
-    hide();
-    return true;
   }
 
   function background() {
-    if (activeTabId != null) workspaces.get(activeResourceId)?.backgroundTabs.add(activeTabId);
-    hide();
-    renderIndicator();
-  }
-
-  function hide() {
-    activeResourceId = null;
-    activeTabId = null;
+    if (!visible) return;
+    visible.element.hidden = true;
+    visible = null;
     shell.hide();
     restoreFocus();
+    onIndicatorChange();
   }
 
-  function show(resourceId, tabId) {
-    for (const [id, workspace] of workspaces) {
-      workspace.element.hidden = id !== resourceId;
+  async function requestClose() {
+    const workspace = visible;
+    if (!workspace) return true;
+    if (workspace.active) {
+      if (!await confirmBackground() || visible !== workspace) return false;
+      background();
+      notify('File transfer continues in background.');
+    } else {
+      dispose(workspace);
     }
-    activeResourceId = resourceId;
-    activeTabId = tabId;
-    workspaces.get(resourceId).backgroundTabs.delete(tabId);
-    renderIndicator();
+    return true;
   }
 
-  function destroy(resourceId) {
-    if (!resourceId) return;
-    const workspace = workspaces.get(resourceId);
-    if (!workspace) return;
+  function dispose(workspace) {
+    workspace.disposed = true;
+    workspaces.delete(workspace.tabId);
+    if (visible === workspace) background();
     workspace.unmount?.();
     workspace.element.remove();
-    workspaces.delete(resourceId);
-    if (activeResourceId === resourceId) {
-      activeResourceId = null;
-      activeTabId = null;
-    }
-    renderIndicator();
-  }
-
-  function closeAll() {
-    for (const resourceId of [...workspaces.keys()]) destroy(resourceId);
-    hide();
-  }
-
-  function renderIndicator() {
     onIndicatorChange();
   }
 
   function indicator(resourceId, tabId) {
-    const workspace = workspaces.get(resourceId);
-    const backgrounded = workspace?.backgroundTabs.has(tabId) ?? false;
+    const workspace = workspaces.get(tabId);
+    const backgrounded = Boolean(workspace && workspace.resourceId === resourceId && workspace !== visible);
     return { backgrounded, active: backgrounded && workspace.active };
   }
 
   function replaceTab(resourceId, previousId, nextId) {
-    const workspace = workspaces.get(resourceId);
-    if (workspace?.backgroundTabs.delete(previousId)) workspace.backgroundTabs.add(nextId);
-    if (activeResourceId === resourceId && activeTabId === previousId) activeTabId = nextId;
+    const workspace = workspaces.get(previousId);
+    if (!workspace || workspace.resourceId !== resourceId) return;
+    workspaces.delete(previousId);
+    workspace.tabId = nextId;
+    workspaces.set(nextId, workspace);
   }
 
   function forgetTab(resourceId, tabId) {
-    workspaces.get(resourceId)?.backgroundTabs.delete(tabId);
-    if (activeResourceId === resourceId && activeTabId === tabId) activeTabId = null;
+    const workspace = workspaces.get(tabId);
+    if (workspace && workspace.resourceId === resourceId) dispose(workspace);
   }
 
-  function snapshot() {
-    return {
-      activeResourceId,
-      backgroundResourceIds: [...workspaces.keys()].filter(id => workspaces.get(id).backgroundTabs.size),
-      workspaceResourceIds: [...workspaces.keys()],
-    };
+  function closeAll() {
+    for (const workspace of workspaces.values()) dispose(workspace);
   }
 
-  return { background, closeAll, destroy, forgetTab, hide, indicator, open, replaceTab, requestClose, show, snapshot };
+  return { background, closeAll, forgetTab, indicator, open, replaceTab, requestClose,
+    hasTab: tabId => workspaces.has(tabId), isActive: tabId => Boolean(workspaces.get(tabId)?.active) };
 }

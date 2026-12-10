@@ -98,9 +98,9 @@ func (m *Manager) Start(options JobOptions) (*Job, context.Context, error) {
 	}
 	for _, existing := range m.jobs {
 		info := existing.Snapshot()
-		if info.ResourceID == job.info.ResourceID && IsActive(info.Status) {
+		if info.SessionID == job.info.SessionID && IsActive(info.Status) {
 			cancel()
-			return nil, nil, fmt.Errorf("a file transfer is already running for %s", job.info.ResourceID)
+			return nil, nil, errors.New("a file transfer is already running in this Files session")
 		}
 	}
 	m.jobs[job.info.JobID] = job
@@ -175,18 +175,18 @@ func (m *Manager) DeleteForSession(sessionID string) {
 	}
 }
 
-func (m *Manager) PruneFinished(resourceID string, keep int) {
+func (m *Manager) PruneFinished(sessionID string, keep int) {
 	type retainedJob struct {
 		id       string
 		finished string
 	}
-	resourceID = strings.TrimSpace(resourceID)
+	sessionID = strings.TrimSpace(sessionID)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	finished := make([]retainedJob, 0)
 	for id, job := range m.jobs {
 		info := job.Snapshot()
-		if info.ResourceID == resourceID && !IsActive(info.Status) {
+		if info.SessionID == sessionID && !IsActive(info.Status) {
 			finished = append(finished, retainedJob{id: id, finished: info.FinishedAt})
 		}
 	}

@@ -1,133 +1,93 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createFileTransferWorkspaceController } from './workspace-controller.js';
 
-function harness({ confirmBackground = vi.fn(async () => true) } = {}) {
-  const listeners = new Map();
+const host = { id: 'host-1', hostname: 'server', user: 'alice', port: 22 };
+
+function harness(overrides = {}) {
   const elements = [];
-  const root = { append: vi.fn((element) => elements.push(element)) };
   const shell = {
-    workspaceRoot: vi.fn(() => root),
-    open: vi.fn(),
-    hide: vi.fn(),
+    workspaceRoot: () => ({ append: el => elements.push(el) }),
+    open: vi.fn(), hide: vi.fn(),
   };
-  const unmount = vi.fn();
-  const indicators = [];
   const controller = createFileTransferWorkspaceController({
     shell,
-    createElement: (resource) => ({
-      hidden: false,
-      resource,
-      addEventListener: (name, listener) => listeners.set(`${resource.id}:${name}`, listener),
-      remove: vi.fn(),
-    }),
-    mountWorkspace: vi.fn(async () => unmount),
-    confirmBackground,
-    confirmCancellation: vi.fn(),
-    resolveConflict: vi.fn(),
-    notify: vi.fn(),
-    restoreFocus: vi.fn(),
-    onIndicatorChange: (indicator) => indicators.push(indicator),
+    createElement() {
+      return {
+        addEventListener(_, listener) { this.setActive = active => listener({ detail: { active } }); },
+        remove: vi.fn(), unmount: vi.fn(),
+      };
+    },
+    mountWorkspace: async el => el.unmount,
+    confirmBackground: async () => true,
+    ...overrides,
   });
-  return { controller, elements, indicators, listeners, shell, unmount };
+  return { controller, elements, shell };
 }
 
-const resource = { id: 'host-1', user: 'alice', hostname: 'server', ip: '', port: 22 };
-
-describe('file transfer workspace controller', () => {
-  it('reuses a workspace and backgrounds an active transfer', async () => {
-    const test = harness();
-    await test.controller.open(resource, 'tab1');
-    await test.controller.open(resource, 'tab1');
-
-    expect(test.elements).toHaveLength(1);
-    test.listeners.get('host-1:bashes-file-transfer-active')({ detail: { active: true } });
-    await test.controller.requestClose();
-
-    expect(test.controller.snapshot()).toEqual({
-      activeResourceId: null,
-      backgroundResourceIds: ['host-1'],
-      workspaceResourceIds: ['host-1'],
-    });
-    expect(test.controller.indicator(resource.id, 'tab1')).toEqual({ active: true, backgrounded: true });
+describe('tab-owned Files workspaces', () => {
+  it('mounts once per tab, not once per host, and isolates activity and close', async () => {
+    const { controller: c, elements } = harness();
+    await c.open(host, 'A');
+    const [a] = elements;
+    a.setActive(true);
+    await c.requestClose();
+    await c.open(host, 'B');
+    const b = elements[1];
+    expect(a.hidden).toBe(true);
+    expect(b.hidden).toBe(false);
+    c.background();
+    expect(c.indicator(host.id, 'A')).toEqual({ active: true, backgrounded: true });
+    expect(c.indicator(host.id, 'B')).toEqual({ active: false, backgrounded: true });
+    b.setActive(true);
+    expect(c.isActive('A') && c.isActive('B')).toBe(true);
+    b.setActive(false);
+    await c.open(host, 'B');
+    await c.requestClose();
+    expect(b.unmount).toHaveBeenCalledOnce();
+    expect(c.indicator(host.id, 'A').active).toBe(true);
+    c.replaceTab(host.id, 'A', 'reconnected');
+    expect(c.hasTab('A')).toBe(false);
+    await c.open(host, 'reconnected');
+    expect(a.hidden).toBe(false);
+    expect(elements).toHaveLength(2);
+    c.forgetTab(host.id, 'reconnected');
+    expect(a.unmount).toHaveBeenCalledOnce();
   });
 
-  it('tracks background badges independently on tabs sharing a workspace', async () => {
-    const { controller, elements, listeners, unmount } = harness();
-    await controller.open(resource, 'tab1');
-    controller.background();
-    expect(controller.indicator(resource.id, 'tab1').backgrounded).toBe(true);
-    expect(controller.indicator(resource.id, 'tab2').backgrounded).toBe(false);
-    expect(controller.indicator('other-host', 'tab1').backgrounded).toBe(false);
-    controller.replaceTab(resource.id, 'tab1', 'reconnected');
-    expect(controller.indicator(resource.id, 'tab1').backgrounded).toBe(false);
-    expect(controller.indicator(resource.id, 'reconnected').backgrounded).toBe(true);
-    await controller.open(resource, 'tab2');
-    controller.background();
-    expect(elements).toHaveLength(1);
-    expect(controller.indicator(resource.id, 'tab2').backgrounded).toBe(true);
-    expect(controller.indicator(resource.id, 'reconnected').backgrounded).toBe(true);
-    listeners.get('host-1:bashes-file-transfer-active')({ detail: { active: true } });
-    expect(controller.indicator(resource.id, 'tab2').active).toBe(true);
-    expect(controller.indicator(resource.id, 'reconnected').active).toBe(true);
-    expect(controller.indicator(resource.id, 'tab3').backgrounded).toBe(false);
-    listeners.get('host-1:bashes-file-transfer-active')({ detail: { active: false } });
-    await controller.open(resource, 'tab2');
-    await controller.requestClose();
-    expect(unmount).not.toHaveBeenCalled();
-    expect(controller.indicator(resource.id, 'tab2').backgrounded).toBe(false);
-    expect(controller.indicator(resource.id, 'reconnected').backgrounded).toBe(true);
-    await controller.open(resource, 'reconnected');
-    await controller.requestClose();
+  it('keeps an active workspace visible when the background prompt is declined', async () => {
+    const { controller: c, elements, shell } = harness({ confirmBackground: async () => false });
+    await c.open(host, 'A');
+    elements[0].setActive(true);
+    expect(await c.requestClose()).toBe(false);
+    expect(shell.hide).not.toHaveBeenCalled();
+    c.closeAll();
+    expect(elements[0].unmount).toHaveBeenCalledOnce();
+  });
+
+  it('disposes late mounts without disturbing the next tab', async () => {
+    let finish;
+    const unmount = vi.fn();
+    const { controller: c } = harness({
+      mountWorkspace: vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValue(vi.fn()),
+    });
+    const opening = c.open(host, 'A');
+    await Promise.resolve();
+    c.forgetTab(host.id, 'A');
+    await c.open(host, 'B');
+    finish(unmount);
+    expect(await opening).toBe(false);
     expect(unmount).toHaveBeenCalledOnce();
+    expect(c.hasTab('B')).toBe(true);
   });
 
-  it('forgets a closed tab without interrupting an ongoing transfer', async () => {
-    const { controller, listeners, unmount } = harness();
-    await controller.open(resource, 'pending-host-1');
-    listeners.get('host-1:bashes-file-transfer-active')({ detail: { active: true } });
-    controller.background();
-    controller.forgetTab(resource.id, 'pending-host-1');
-    expect(controller.indicator(resource.id, 'pending-host-1').backgrounded).toBe(false);
-    expect(unmount).not.toHaveBeenCalled();
-    await controller.open(resource, 'new-tab');
-    controller.background();
-    expect(controller.indicator(resource.id, 'new-tab')).toEqual({ active: true, backgrounded: true });
-  });
-
-  it('keeps an active workspace open when backgrounding is rejected', async () => {
-    const test = harness({ confirmBackground: vi.fn(async () => false) });
-    await test.controller.open(resource);
-    test.listeners.get('host-1:bashes-file-transfer-active')({ detail: { active: true } });
-
-    expect(await test.controller.requestClose()).toBe(false);
-    expect(test.shell.hide).not.toHaveBeenCalled();
-    expect(test.controller.snapshot().workspaceResourceIds).toEqual(['host-1']);
-  });
-
-  it('destroys inactive workspaces during close and shutdown', async () => {
-    const test = harness();
-    await test.controller.open(resource);
-    await test.controller.requestClose();
-
-    expect(test.unmount).toHaveBeenCalledOnce();
-    expect(test.elements[0].remove).toHaveBeenCalledOnce();
-    expect(test.controller.snapshot().workspaceResourceIds).toEqual([]);
-  });
-
-  it('removes a partial workspace when mounting fails', async () => {
-    const test = harness();
-    test.controller = createFileTransferWorkspaceController({
-      shell: test.shell,
-      createElement: () => test.elements[0] ?? {
-        addEventListener: vi.fn(),
-        remove: vi.fn(),
-      },
-      mountWorkspace: async () => { throw new Error('mount failed'); },
-      confirmBackground: vi.fn(),
+  it('cleans up a failed mount so the tab can retry', async () => {
+    const { controller: c, shell } = harness({
+      mountWorkspace: vi.fn().mockRejectedValueOnce(Error('mount failed')).mockResolvedValue(vi.fn()),
     });
-
-    await expect(test.controller.open(resource)).rejects.toThrow('mount failed');
-    expect(test.controller.snapshot().workspaceResourceIds).toEqual([]);
-    expect(test.shell.hide).toHaveBeenCalledOnce();
+    await expect(c.open(host, 'A')).rejects.toThrow('mount failed');
+    expect(c.hasTab('A')).toBe(false);
+    expect(shell.hide).toHaveBeenCalledOnce();
+    expect(await c.open(host, 'A')).toBe(true);
   });
 });

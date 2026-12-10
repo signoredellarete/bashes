@@ -11,17 +11,30 @@ import (
 	runtimestate "github.com/signoredellarete/bashes/internal/runtime"
 )
 
-func TestManagerAllowsOnlyOneActiveJobPerResource(t *testing.T) {
+func TestManagerIsolatesActiveJobsBySessionOnSameResource(t *testing.T) {
 	manager := NewManager()
 	first, _, err := manager.Start(JobOptions{Info: testJobInfo("one", "session-1", "host-1")})
 	if err != nil {
 		t.Fatalf("Start(first) error = %v", err)
 	}
-	if _, _, err := manager.Start(JobOptions{Info: testJobInfo("two", "session-2", "host-1")}); err == nil {
-		t.Fatal("Start(second) error = nil, want active resource conflict")
+	second, ctx, err := manager.Start(JobOptions{Info: testJobInfo("two", "session-2", "host-1")})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, _, err := manager.Start(JobOptions{Info: testJobInfo("three", "session-1", "host-1")}); err == nil {
+		t.Fatal("expected a conflict in the first session")
+	}
+	manager.CancelForSession("session-1")
 	first.Finish(nil)
-	if _, _, err := manager.Start(JobOptions{Info: testJobInfo("two", "session-2", "host-1")}); err != nil {
+	if ctx.Err() != nil || len(manager.InfosForSession("session-2")) != 1 {
+		t.Fatal("canceling the first session affected the second")
+	}
+	second.Finish(nil)
+	manager.PruneFinished("session-1", 0)
+	if len(manager.InfosForSession("session-2")) != 1 {
+		t.Fatal("pruning the first session affected the second")
+	}
+	if _, _, err := manager.Start(JobOptions{Info: testJobInfo("three", "session-1", "host-1")}); err != nil {
 		t.Fatalf("Start(after finish) error = %v", err)
 	}
 }
@@ -111,7 +124,7 @@ func TestManagerDismissAndPruneFinishedJobs(t *testing.T) {
 			info.FinishedAt = time.Unix(int64(index), 0).Format(time.RFC3339)
 		})
 	}
-	manager.PruneFinished("host-1", 2)
+	manager.PruneFinished("session-1", 2)
 	if got := manager.InfosForSession("session-1"); len(got) != 2 {
 		t.Fatalf("retained jobs = %d, want 2", len(got))
 	}

@@ -545,7 +545,7 @@ const terminalController = createTerminalController({
   readClipboard,
   writeClipboard,
   openLink: (event, url) => openTerminalLink(event, url),
-  closeSession: (sessionId) => removeSessionFromUI(sessionId),
+  closeSession: (sessionId) => stopSession(sessionId),
   reconnectSession: (sessionId) => reconnectClosedSession(sessionId),
   inputError: (kind, error) => writeNotice(`${terminalKindLabel(kind)} input error: ${error?.message ?? error}`),
 });
@@ -1220,7 +1220,7 @@ async function deleteSelectedResource() {
     const resourceIDs = resourceIDsForSelection(selected);
     for (const resourceID of resourceIDs) {
       for (const session of sessionsForResource(resourceID)) {
-        await stopSession(session.id);
+        await stopSession(session.id, { confirmedDelete: true });
       }
       for (const tunnel of tunnelsForResource(resourceID)) {
         await stopTunnel(tunnel.tunnelId);
@@ -1291,8 +1291,18 @@ async function disconnectActiveSession() {
   await stopSession(state.activeSessionId);
 }
 
-async function stopSession(sessionID) {
+async function stopSession(sessionID, { confirmedDelete = false } = {}) {
   const session = state.sessions.get(sessionID);
+  if (!confirmedDelete && fileTransferWorkspaces.isActive(sessionID)) {
+    const confirmed = await openConfirmModal({
+      kicker: 'Files',
+      title: 'Close tab and cancel transfer?',
+      message: 'A file transfer is running in this tab. Closing it will cancel the transfer.',
+      confirmLabel: 'Cancel transfer and close tab',
+      danger: true,
+    });
+    if (!confirmed) return;
+  }
   removeSessionFromUI(sessionID);
   if (session?.kind === 'webapp') return;
   if (session && !session.pending && !session.closed) {
@@ -1728,7 +1738,7 @@ function createPendingTab(resource) {
 
 function clearPendingTabs(exceptResourceId = '') {
   for (const session of [...state.sessions.values()]) {
-    if (!session.pending || session.resourceId === exceptResourceId) continue;
+    if (!session.pending || session.resourceId === exceptResourceId || fileTransferWorkspaces.hasTab(session.id)) continue;
     if (session.element) session.element.remove();
     fileTransferWorkspaces.forgetTab(session.resourceId, session.id);
     state.sessions.delete(session.id);
@@ -1990,7 +2000,9 @@ async function openFileTransferModal() {
   if (!selected) return;
   if (isLocalResource(selected)) return;
   try {
-    await fileTransferWorkspaces.open(selected, state.activeSessionId);
+    const tabId = state.sessions.get(state.activeSessionId)?.resourceId === selected.id
+      ? state.activeSessionId : createPendingTab(selected);
+    await fileTransferWorkspaces.open(selected, tabId);
   } catch (error) {
     writeNotice(`Could not open Files: ${errorDetail(error)}`, 'error');
   }

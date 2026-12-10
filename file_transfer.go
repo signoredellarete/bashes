@@ -525,7 +525,7 @@ func (a *App) runFileTransferOpenJob(ctx context.Context, session *fileTransferS
 func (a *App) finishFileTransferJob(job *transfer.Job, err error) {
 	job.Finish(filetransfercore.PresentError(err))
 	a.emitFileTransferJob(job, true)
-	a.transferJobs.PruneFinished(job.Snapshot().ResourceID, 16)
+	a.transferJobs.PruneFinished(job.Snapshot().SessionID, 16)
 }
 
 func (a *App) emitFileTransferJob(job *transfer.Job, force bool) {

@@ -64,6 +64,7 @@
   let dragGhostX = 0;
   let dragGhostY = 0;
   let activeJobState = false;
+  let disposed = false;
   let showHiddenFiles = false;
   let cancelingJobIds = new Set();
 
@@ -84,7 +85,7 @@
         savePassword = false;
       }
     }
-    await startSession();
+    if (!disposed) await startSession();
   }
 
   async function startSession(authInput = {}) {
@@ -96,6 +97,10 @@
         trustHostKey: trustHostKeyFromResource(),
         ...authInput,
       });
+      if (disposed) {
+        await closeFileTransfer(nextSession.sessionId);
+        return;
+      }
       remoteStartId = normalizeRemoteStartId(nextSession.remoteStartId);
       initialLoad = null;
       session = nextSession;
@@ -127,6 +132,7 @@
   }
 
   onDestroy(() => {
+    disposed = true;
     cleanupDragEvents();
     cleanupDraggableObserver();
     cleanupJobEvents();
@@ -357,7 +363,7 @@
 
   function registerJobEvents() {
     return onRuntimeEvent(RUNTIME_EVENT.fileTransferJob, (job) => {
-      if (!job || job.resourceId !== resource.id) return;
+      if (!session || job?.sessionId !== session.sessionId) return;
       upsertJob(job);
       handleJobRefresh(job);
       updateStatusFromJob(job);
