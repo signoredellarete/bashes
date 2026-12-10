@@ -50,6 +50,29 @@ export function rememberFocus(history, sessionId) {
   return [...history.filter((id) => id !== sessionId), sessionId];
 }
 
+export function activateSession(state, id) {
+  const session = state.sessions.get(id);
+  state.activeSessionId = session?.id ?? null;
+  if (!session) return;
+  state.selectedId = session.resourceId;
+  state.sessionFocusHistory = rememberFocus(state.sessionFocusHistory, id);
+  if (session.kind !== 'webapp' && !session.pending && !session.closed) {
+    state.lastSessionByResource.set(session.resourceId, id);
+  }
+}
+
+export function removeSession(state, id) {
+  const session = state.sessions.get(id);
+  state.sessions.delete(id);
+  state.sessionFocusHistory = state.sessionFocusHistory.filter(previous => previous !== id);
+  if (session && state.lastSessionByResource.get(session.resourceId) === id) {
+    state.lastSessionByResource.delete(session.resourceId);
+  }
+  if (state.activeSessionId === id) {
+    activateSession(state, lastFocusedSessionId(state.sessionFocusHistory, state.sessions));
+  }
+}
+
 export function lastFocusedSessionId(history, sessions) {
   for (let index = history.length - 1; index >= 0; index -= 1) {
     if (sessions.has(history[index])) return history[index];

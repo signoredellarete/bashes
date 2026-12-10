@@ -38,7 +38,7 @@ The guiding product rule is:
 
 ## Implementation status
 
-Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
+Status on 2026-12-10 for branch `feature/v2-modular-architecture`:
 
 | Phase | Status | Current result |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
 | 3 - Frontend modularization | In progress | Desktop APIs, feature surfaces, shared interactions, CSS and Files workspace ownership are extracted; bootstrap orchestration remains. |
 | 4 - Transfer reliability | Complete | Conflicts, rollback, bounded traversal, structured errors, retry and ETA have deterministic contracts and tests. |
 | 5 - Plugin foundation | Complete | Discovery, compatibility, explicit enablement, permissions, protocol supervision and the dedicated Plugins menu have tested contracts. |
-| 6 - First optional plugin | Not started | Depends on the completed plugin permission and installation model. |
+| 6 - First optional plugin | Deferred | Remote text editing is the leading candidate, after core stabilization. |
 | 7 - Framework and release decision | Not started | Deferred until v1 feature parity is preserved by the modular core. |
 
 - baseline Go, race, vet, frontend test and production frontend build checks pass;
@@ -132,7 +132,8 @@ Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
 - the file-transfer window shell owns its Svelte markup, visibility, title,
   drag and resize behavior behind a tested geometry model; a dedicated
   controller owns workspace lifetime and background state while the existing
-  SVAR manager remains isolated;
+  SVAR manager remains isolated. Desktop preview confirmed independent Files
+  workspaces and simultaneous transfers on two tabs of the same host;
 - file transfers use explicit overwrite/skip decisions, atomic replacement with
   restoration on promotion failure, bounded traversal, and a conservative
   policy that rejects symbolic links and special files;
@@ -166,8 +167,7 @@ Status on 2026-11-16 for branch `feature/v2-modular-architecture`:
 
 The next implementation milestone is completing frontend modularization in
 Phase 3. File transfer reliability and the plugin foundation now have explicit,
-tested contracts. The first optional plugin remains blocked on a separate
-package repository and platform validation rather than core host architecture.
+tested contracts. Finish the core before starting any optional plugin.
 
 ## Technology decisions
 
@@ -345,8 +345,9 @@ plugin UI.
 
 The plugin host will be proven with a small diagnostic fixture. Only after the
 contract and failure isolation are tested should X11, RDP or VNC be implemented.
-X11 server packaging is the preferred first real plugin because it is optional,
-platform-specific and adds substantial release weight.
+Remote text editing is the preferred first candidate, not X11. Files stays in
+the core for now. Assess extracting Files separately after stabilization;
+the editor must not require moving the file manager into a plugin first.
 
 ## Persistence and compatibility
 
@@ -426,6 +427,8 @@ Exit condition: no native resource relies on frontend cleanup for correctness.
 - [x] Extract the selected Web App workspace and runtime controls.
 - [x] Extract the sidebar resource tree, ordering and tag drag/drop behavior.
 - [x] Extract terminal tabs, xterm lifecycle, resizing and focus management.
+- [x] Centralize tab activation and focus fallback when closing a tab or
+  discarding a temporary selection, with headless state tests.
 - [x] Extract the file-transfer modal shell around the existing Svelte file
   manager and transfer queue.
 - [x] Extract SSH key inventory, generation, import and installation views.
@@ -461,10 +464,10 @@ without affecting SSH sessions or persisted data.
 
 ### Phase 6: First optional plugin
 
-- [ ] Move the Windows X server experiment into its own plugin repository/package.
-- [ ] Keep binaries out of the core Bashes archive.
-- [ ] Verify installation, updates, process cleanup and diagnostics on Windows x64
-  and ARM64.
+- [ ] After core stabilization, confirm the editor scope against
+  [REMOTE_EDITING.md](REMOTE_EDITING.md), including save conflicts and recovery.
+- [ ] Package the chosen plugin separately; keep optional binaries out of core.
+- [ ] Verify installation, updates, cleanup and diagnostics on supported platforms.
 
 ### Phase 7: Framework and release decision
 

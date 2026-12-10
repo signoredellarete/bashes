@@ -70,11 +70,11 @@ import {
   parseUnknownHostKeyError,
 } from './ssh-errors.js';
 import {
-  lastFocusedSessionId as lastFocusedSessionIdFromState,
+  activateSession,
   pendingSessionForResource as pendingSessionForResourceFromState,
   preferredSessionForResource as preferredSessionForResourceFromState,
   realSessionsForResource as realSessionsForResourceFromState,
-  rememberFocus,
+  removeSession,
   orderSessions,
   replaceSession,
   sessionsForResource as sessionsForResourceFromState,
@@ -1374,16 +1374,9 @@ function terminalSafeText(value) {
 function removeSessionFromUI(sessionID) {
   const session = state.sessions.get(sessionID);
   fileTransferWorkspaces.forgetTab(session?.resourceId, sessionID);
-  state.sessions.delete(sessionID);
+  removeSession(state, sessionID);
   terminalOutput.discard(sessionID);
-  forgetSessionFocus(sessionID);
-  if (session && state.lastSessionByResource.get(session.resourceId) === sessionID) {
-    state.lastSessionByResource.delete(session.resourceId);
-  }
   terminalController.dispose(session);
-  if (state.activeSessionId === sessionID) {
-    setActiveSession(lastFocusedSessionID());
-  }
   renderTabs();
   renderSelection();
   scheduleTerminalFit();
@@ -1741,9 +1734,7 @@ function clearPendingTabs(exceptResourceId = '') {
     if (!session.pending || session.resourceId === exceptResourceId || fileTransferWorkspaces.hasTab(session.id)) continue;
     if (session.element) session.element.remove();
     fileTransferWorkspaces.forgetTab(session.resourceId, session.id);
-    state.sessions.delete(session.id);
-    forgetSessionFocus(session.id);
-    if (state.activeSessionId === session.id) setActiveSession(lastFocusedSessionID());
+    removeSession(state, session.id);
   }
 }
 
@@ -2515,28 +2506,11 @@ async function reconnectClosedSession(sessionID) {
 }
 
 function setActiveSession(sessionID) {
-  const session = sessionID ? state.sessions.get(sessionID) : null;
-  state.activeSessionId = session?.id ?? null;
-  if (session) {
-    state.selectedId = session.resourceId;
-    rememberSessionFocus(session.id);
-    if (session.kind !== 'webapp' && !session.pending && !session.closed) {
-      state.lastSessionByResource.set(session.resourceId, session.id);
-    }
-  }
-  return session;
-}
-
-function rememberSessionFocus(sessionID) {
-	state.sessionFocusHistory = rememberFocus(state.sessionFocusHistory, sessionID);
+  activateSession(state, sessionID);
 }
 
 function forgetSessionFocus(sessionID) {
   state.sessionFocusHistory = state.sessionFocusHistory.filter((id) => id !== sessionID);
-}
-
-function lastFocusedSessionID() {
-	return lastFocusedSessionIdFromState(state.sessionFocusHistory, state.sessions);
 }
 
 async function withBusy(task) {
