@@ -70,15 +70,15 @@ import {
   parseUnknownHostKeyError,
 } from './ssh-errors.js';
 import {
-  activateSession,
   pendingSessionForResource as pendingSessionForResourceFromState,
-  preferredSessionForResource as preferredSessionForResourceFromState,
   realSessionsForResource as realSessionsForResourceFromState,
-  removeSession,
   orderSessions,
   sessionsForResource as sessionsForResourceFromState,
 } from './session-state.js';
 import { attachTerminalTab } from './terminal/attach-session.js';
+import { createSessionLifecycle } from './terminal/session-lifecycle.js';
+import { createQuickConnect } from './terminal/quick-connect.js';
+import { createTabNavigation } from './terminal/tab-navigation.js';
 import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
@@ -520,7 +520,7 @@ const sidebarSorting = createSidebarSorting({
   onSuppressTagFilter: () => { suppressTagFilterClickUntil = Date.now() + 120; },
 });
 const terminalTabs = mountTerminalTabs(document.querySelector('#session-tabs'), {
-  onselect: (sessionId) => selectTerminalTab(sessionId),
+  onselect: (sessionId) => focusSession(sessionId),
   onactivate: (sessionId) => activateTerminalTab(sessionId),
   onclose: (sessionId) => stopSession(sessionId),
   ontooltip: (anchor) => tooltip.show(anchor),
@@ -550,6 +550,36 @@ const terminalController = createTerminalController({
   inputError: (kind, error) => writeNotice(`${terminalKindLabel(kind)} input error: ${error?.message ?? error}`),
 });
 const terminalOutput = createTerminalOutputBuffer({ sessions: () => state.sessions });
+const {
+  stop: stopSession, remove: removeSessionFromUI, closed: markSessionClosed,
+  failed: markSessionConnectionFailed, clearPending: clearPendingTabs, clearAll: clearAllSessionsFromUI,
+} = createSessionLifecycle({
+  state, terminals: terminalController, output: terminalOutput, files: fileTransferWorkspaces,
+  stopNative: apiStopSSHSession, notify: writeNotice, refresh: refreshTerminalUI,
+  confirmStop: () => openConfirmModal({
+    kicker: 'Files', title: 'Close tab and cancel transfer?',
+    message: 'A file transfer is running in this tab. Closing it will cancel the transfer.',
+    confirmLabel: 'Cancel transfer and close tab', danger: true,
+  }),
+});
+const {
+  focus: focusSession, pending: createPendingTab, select: selectResource,
+  webTab: webAppTabForResource, promoteWebApp: promoteWebAppTab,
+} = createTabNavigation({
+  state, clearPending: clearPendingTabs, createPane: terminalController.createPendingPane,
+  isLocal: isLocalResource, target: resourceTarget, refresh: refreshTerminalUI,
+});
+const quickConnect = createQuickConnect({
+  state, runConnection: withConnectionBusy, isLocal: isLocalResource,
+  startLocal: () => apiStartLocalSession({ cols: 120, rows: 32 }),
+  startSSH: resource => startSSHSessionWithHostKeyPrompt({
+    resourceId: resource.id, ...authInputFromPreference(resource),
+    trustHostKey: trustHostKeyFromPreference(resource), cols: 120, rows: 32,
+  }, resource, 'Trust and connect'),
+  attach: attachStartedSession, pendingFor: pendingSessionForResource, remove: removeSessionFromUI,
+  failed: (id, resource, message) => markSessionConnectionFailed(id, resource.hostname, resourceTarget(resource), message),
+  promptAuth: openConnectPanel, refreshHosts, notify: writeNotice, describeError: connectErrorMessage, isAuthError,
+});
 settingsController = createSettingsController({
   state,
   panel: settingsPanel,
@@ -938,53 +968,6 @@ async function submitTunnel({ resourceId, input }) {
   });
 }
 
-async function quickConnect(resource, { failureSessionID = '' } = {}) {
-  return await withConnectionBusy(resource.id, async () => {
-    try {
-      if (isLocalResource(resource)) {
-        writeNotice('Starting local shell ...');
-        const sessionID = await apiStartLocalSession({
-          cols: 120,
-          rows: 32,
-        });
-        await attachStartedSession(sessionID, resource, 'local', failureSessionID);
-        scheduleTerminalFit();
-        return sessionID;
-      }
-
-      writeNotice(`Connecting to ${resource.user}@${resource.ip || resource.hostname}:${resource.port} ...`);
-      const sessionID = await startSSHSessionWithHostKeyPrompt({
-        resourceId: resource.id,
-        ...authInputFromPreference(resource),
-        trustHostKey: trustHostKeyFromPreference(resource),
-        cols: 120,
-        rows: 32,
-      }, resource, 'Trust and connect');
-      await attachStartedSession(sessionID, resource, 'ssh', failureSessionID);
-      await refreshHosts();
-      scheduleTerminalFit();
-      return sessionID;
-    } catch (error) {
-      const message = connectErrorMessage(error, resource);
-      writeNotice(message);
-      if (isLocalResource(resource)) {
-        const pending = pendingSessionForResource(resource.id);
-        if (!failureSessionID && pending) removeSessionFromUI(pending.id);
-        return null;
-      }
-      if (isAuthError(error)) {
-        if (state.selectedId === resource.id && (!failureSessionID || state.activeSessionId === failureSessionID)) {
-          await openConnectPanel(message, 'error', failureSessionID);
-        }
-      } else {
-        const pending = pendingSessionForResource(resource.id);
-        const failedSession = failureSessionID ? state.sessions.get(failureSessionID) : pending;
-        if (failedSession) markSessionConnectionFailed(failedSession.id, resource, message);
-      }
-      return null;
-    }
-  });
-}
 
 async function openSelectedWebApp() {
   const selected = findResource(state.selectedId);
@@ -1293,96 +1276,11 @@ async function disconnectActiveSession() {
   await stopSession(state.activeSessionId);
 }
 
-async function stopSession(sessionID, { confirmedDelete = false } = {}) {
-  const session = state.sessions.get(sessionID);
-  if (!confirmedDelete && fileTransferWorkspaces.isActive(sessionID)) {
-    const confirmed = await openConfirmModal({
-      kicker: 'Files',
-      title: 'Close tab and cancel transfer?',
-      message: 'A file transfer is running in this tab. Closing it will cancel the transfer.',
-      confirmLabel: 'Cancel transfer and close tab',
-      danger: true,
-    });
-    if (!confirmed) return;
-  }
-  removeSessionFromUI(sessionID);
-  if (session?.kind === 'webapp') return;
-  if (session && !session.pending && !session.closed) {
-    await apiStopSSHSession(sessionID);
-    writeNotice(`${terminalKindLabel(session.kind)} session disconnected: ${session.title}.`);
-  }
-}
-
-function markSessionClosed(sessionID, message = '') {
-  const session = state.sessions.get(sessionID);
-  if (!session) {
-    terminalOutput.discard(sessionID);
-    return;
-  }
-
-  terminalOutput.flush(sessionID);
-  session.closed = true;
-  session.pending = false;
-  if (session.terminal) {
-    session.terminal.options.disableStdin = true;
-    const reason = String(message || `${terminalKindLabel(session.kind)} session closed`).trim();
-    writeClosedSessionNotice(session.terminal, `[Session closed: ${terminalSafeText(reason)}]`);
-  }
-  if (session.element) session.element.classList.add('closed-pane');
-  if (state.lastSessionByResource.get(session.resourceId) === sessionID) {
-    state.lastSessionByResource.delete(session.resourceId);
-  }
+function refreshTerminalUI(focus = false) {
   renderTabs();
   renderSelection();
   scheduleTerminalFit();
-}
-
-function markSessionConnectionFailed(sessionID, resource, message) {
-  const session = state.sessions.get(sessionID);
-  if (!session) return;
-
-  if (!session.terminal) {
-    session.element?.remove();
-    const view = terminalController.createTerminal(sessionID, 'ssh', true);
-    session.terminal = view.terminal;
-    session.fitAddon = view.fitAddon;
-    session.element = view.element;
-  }
-
-  session.kind = 'ssh';
-  session.closed = true;
-  session.pending = false;
-  if (!session.ordinal) session.title = resource.hostname;
-  session.target = resourceTarget(resource);
-  session.terminal.options.disableStdin = true;
-  session.element.classList.remove('pending-pane');
-  session.element.classList.add('closed-pane');
-  writeClosedSessionNotice(session.terminal, `\x1b[31m[Connection failed]\x1b[0m ${terminalSafeText(message)}`);
-  renderTabs();
-  renderSelection();
-  scheduleTerminalFit();
-  focusActiveTerminal();
-}
-
-function writeClosedSessionNotice(terminal, message) {
-  terminal.write(`\r\n${message}\r\n\x1b[90m[Ctrl+D close tab | Ctrl+R reconnect]\x1b[0m\r\n`);
-  terminal.scrollToBottom();
-}
-
-function terminalSafeText(value) {
-  return String(value ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/\s+/g, ' ').trim();
-}
-
-function removeSessionFromUI(sessionID) {
-  const session = state.sessions.get(sessionID);
-  fileTransferWorkspaces.forgetTab(session?.resourceId, sessionID);
-  removeSession(state, sessionID);
-  terminalOutput.discard(sessionID);
-  terminalController.dispose(session);
-  renderTabs();
-  renderSelection();
-  scheduleTerminalFit();
-  focusActiveTerminal();
+  if (focus) focusActiveTerminal();
 }
 
 function resourceTagCatalog() {
@@ -1665,95 +1563,6 @@ function syncSidebarScrollbarInset() {
   hostsScroll.style.setProperty('--hosts-scroll-inset', `${inset}px`);
 }
 
-function webAppTabForResource(resourceID) {
-  return [...state.sessions.values()].find((session) => session.kind === 'webapp' && session.resourceId === resourceID);
-}
-
-function createWebAppTab(webApp) {
-  clearPendingTabs(webApp.id);
-  const existing = webAppTabForResource(webApp.id);
-  if (existing) {
-    focusSession(existing.id);
-    return existing.id;
-  }
-
-  const tabID = `webapp-${webApp.id}`;
-  state.sessions.set(tabID, {
-    id: tabID,
-    resourceId: webApp.id,
-    title: webApp.name,
-    target: resourceTarget(webApp),
-    kind: 'webapp',
-    pending: !state.webAppRuntimes.has(webApp.id),
-    closed: false,
-  });
-  setActiveSession(tabID);
-  renderTabs();
-  renderSelection();
-  return tabID;
-}
-
-function promoteWebAppTab(webApp) {
-  const tabID = createWebAppTab(webApp);
-  const tab = state.sessions.get(tabID);
-  if (!tab) return;
-  tab.pending = false;
-  tab.title = webApp.name;
-  tab.target = resourceTarget(webApp);
-}
-
-function createPendingTab(resource) {
-  clearPendingTabs(resource.id);
-  const existing = pendingSessionForResource(resource.id);
-  if (existing) {
-    focusSession(existing.id);
-    return existing.id;
-  }
-
-  const sessionID = `pending-${resource.id}`;
-  const pane = terminalController.createPendingPane(sessionID, isLocalResource(resource)
-    ? 'Ready to start local shell'
-    : `Ready to connect to ${resource.user}@${resource.ip || resource.hostname}:${resource.port}`);
-
-  state.sessions.set(sessionID, {
-    id: sessionID,
-    resourceId: resource.id,
-    title: `${resource.hostname} new`,
-    target: resourceTarget(resource),
-    element: pane,
-    pending: true,
-    closed: false,
-  });
-  setActiveSession(sessionID);
-  renderTabs();
-  renderSelection();
-  scheduleTerminalFit();
-  return sessionID;
-}
-
-function clearPendingTabs(exceptResourceId = '') {
-  for (const session of [...state.sessions.values()]) {
-    if (!session.pending || session.resourceId === exceptResourceId || fileTransferWorkspaces.hasTab(session.id)) continue;
-    if (session.element) session.element.remove();
-    fileTransferWorkspaces.forgetTab(session.resourceId, session.id);
-    removeSession(state, session.id);
-  }
-}
-
-function selectResource(resource) {
-  state.selectedId = resource.id;
-  if (isWebAppResource(resource)) {
-    createWebAppTab(resource);
-    return;
-  }
-  const session = preferredSessionForResource(resource.id);
-  if (session) {
-    if (!session.pending) clearPendingTabs(resource.id);
-    focusSession(session.id);
-  } else {
-    createPendingTab(resource);
-  }
-}
 
 async function attachStartedSession(sessionID, resource, kind = 'ssh', replaceSessionID = '') {
   try {
@@ -1800,16 +1609,6 @@ function finishTerminalTabsRender(data) {
   terminalTabSorting.initialize(document.querySelector('#session-tabs'), data.tabs.length > 1);
 }
 
-function selectTerminalTab(sessionID) {
-  const session = state.sessions.get(sessionID);
-  if (!session) return;
-  if (!session.pending) clearPendingTabs(session.resourceId);
-  setActiveSession(session.id);
-  renderTabs();
-  renderSelection();
-  scheduleTerminalFit();
-  focusActiveTerminal();
-}
 
 function activateTerminalTab(sessionID) {
   const session = state.sessions.get(sessionID);
@@ -2416,9 +2215,6 @@ function pendingSessionForResource(resourceId) {
 	return pendingSessionForResourceFromState(state.sessions, resourceId);
 }
 
-function preferredSessionForResource(resourceId) {
-	return preferredSessionForResourceFromState(state.sessions, state.lastSessionByResource, resourceId);
-}
 
 async function openInitialLocalSession() {
   if (!state.localShellSupported || state.sessions.size > 0) return;
@@ -2435,16 +2231,6 @@ function tunnelsForResource(resourceId) {
   return [...state.tunnels.values()].filter((tunnel) => tunnel.resourceId === resourceId);
 }
 
-function focusSession(sessionID) {
-  const session = state.sessions.get(sessionID);
-  if (!session) return;
-  if (!session.pending) clearPendingTabs(session.resourceId);
-  setActiveSession(session.id);
-  renderTabs();
-  renderSelection();
-  scheduleTerminalFit();
-  focusActiveTerminal();
-}
 
 async function reconnectClosedSession(sessionID) {
   const session = state.sessions.get(sessionID);
@@ -2459,9 +2245,6 @@ async function reconnectClosedSession(sessionID) {
   await quickConnect(resource, { failureSessionID: sessionID });
 }
 
-function setActiveSession(sessionID) {
-  activateSession(state, sessionID);
-}
 
 async function withBusy(task) {
   return busyController.run(task);
@@ -2494,17 +2277,6 @@ function scheduleTerminalFit() {
   terminalController.scheduleFit();
 }
 
-function clearAllSessionsFromUI() {
-  for (const sessionID of [...state.sessions.keys()]) {
-    removeSessionFromUI(sessionID);
-  }
-  terminalOutput.clear();
-  state.lastSessionByResource.clear();
-  state.sessionFocusHistory = [];
-  state.activeSessionId = null;
-  renderTabs();
-  renderSelection();
-}
 
 function openTerminalLink(event, value) {
   const url = externalHttpURL(value);

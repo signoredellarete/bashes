@@ -432,6 +432,11 @@ Exit condition: no native resource relies on frontend cleanup for correctness.
 - [x] Extract terminal tab attachment and replacement; preserve the reconnect
   target across password prompts, keep its Files workspace and avoid stealing
   focus from a different tab while reconnecting.
+- [x] Isolate SSH/local quick connect, failure recovery, disconnection notices,
+  transfer-aware close confirmation and bulk tab cleanup. Test duplicate and
+  late events, stale confirmations and refresh errors after successful login.
+- [x] Share tab navigation for sidebar selection, temporary terminals and Web
+  App promotion; keep rendering and native calls outside the state transitions.
 - [x] Extract the file-transfer modal shell around the existing Svelte file
   manager and transfer queue.
 - [x] Extract SSH key inventory, generation, import and installation views.
