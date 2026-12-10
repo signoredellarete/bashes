@@ -437,6 +437,11 @@ Exit condition: no native resource relies on frontend cleanup for correctness.
   late events, stale confirmations and refresh errors after successful login.
 - [x] Share tab navigation for sidebar selection, temporary terminals and Web
   App promotion; keep rendering and native calls outside the state transitions.
+- [x] Share host-key confirmation across SSH, tunnels, key installation and Web
+  App gateways. Test rejection, bounded retries and separate consent for a
+  non-loopback listener; keep connection error presentation outside bootstrap.
+- [x] Share the post-save refresh, selection and reveal flow for host, subsystem
+  and Web App forms. Preserve sibling session numbering when editing a host.
 - [x] Extract the file-transfer modal shell around the existing Svelte file
   manager and transfer queue.
 - [x] Extract SSH key inventory, generation, import and installation views.

@@ -51,6 +51,7 @@ import {
 import { createAppState } from './state/app-state.js';
 import { mountAppOverlays } from './app/overlays/mount.js';
 import { mountResourcePanel } from './resources/mount.js';
+import { createResourceSaves } from './resources/save-controller.js';
 import { resourcePanelData } from './resources/panel-model.js';
 import { mountSettingsPanel } from './settings/mount.js';
 import { createSettingsController } from './settings/controller.js';
@@ -61,14 +62,9 @@ import { mountTagPanel } from './tags/mount.js';
 import { mountTagFilters } from './tags/filters-mount.js';
 import { tagFilterData } from './tags/filter-model.js';
 import { tagPanelData as createTagPanelData } from './tags/panel-model.js';
-import {
-  errorDetail,
-  isAuthError,
-  isCredentialStoreError,
-  parseHostKeyMismatchError,
-  parsePublicTunnelBindError,
-  parseUnknownHostKeyError,
-} from './ssh-errors.js';
+import { errorDetail, isAuthError } from './ssh-errors.js';
+import { createConnectionPrompts } from './connections/prompts.js';
+import { connectErrorMessage, keyInstallErrorMessage, isAuthMessage } from './connections/messages.js';
 import {
   pendingSessionForResource as pendingSessionForResourceFromState,
   realSessionsForResource as realSessionsForResourceFromState,
@@ -163,9 +159,6 @@ const backend = createBackendClient({
   listWebAppRuntimes: () => state.webAppRuntimes.values(),
 });
 const {
-  addHost: apiAddHost,
-  addSubsystem: apiAddSubsystem,
-  addWebApp: apiAddWebApp,
   checkForUpdate: apiCheckForUpdate,
   chooseSSHKeyDirectory: apiChooseSSHKeyDirectory,
   createTag: apiCreateTag,
@@ -209,10 +202,20 @@ const {
   stopSSHTunnel: apiStopSSHTunnel,
   stopWebAppTunnel: apiStopWebAppTunnel,
   supportsLocalShell: apiSupportsLocalShell,
-  updateResource: apiUpdateResource,
-  updateWebApp: apiUpdateWebApp,
   writeSSHSession: apiWriteSSHSession,
 } = backend;
+const { submitResource, submitWebApp } = createResourceSaves({
+  api: backend, run: withBusy, find: findResource, sessions: sessionsForResource,
+  closeHost: closeResourcePanel, closeApp: closeWebAppPanel, refresh: refreshHosts, select: resource => selectResource(resource),
+  reveal: id => revealSidebarResource(hostsScroll, id), renderTabs, notify: message => writeNotice(message),
+});
+const {
+  startSSHSessionWithHostKeyPrompt, startSSHTunnelWithHostKeyPrompt,
+  installSSHKeyWithHostKeyPrompt, launchWebAppWithHostKeyPrompt,
+} = createConnectionPrompts({
+  confirm: openConfirmModal, startSSH: apiStartSSHSession, startTunnel: apiStartSSHTunnel,
+  installKey: apiInstallSSHKey, launchApp: apiLaunchWebApp,
+});
 const TABLER_ICONS = Object.freeze({
   'arrows-transfer-up': iconArrowsTransferUp,
   'arrow-left': iconArrowLeft,
@@ -801,36 +804,6 @@ async function loadTunnels() {
   renderHosts(searchInput.value);
 }
 
-async function submitResource({ mode, parentId, editId, input }) {
-  return await withBusy(async () => {
-    let createdResourceID = '';
-    if (mode === 'edit') {
-      const resource = findResource(editId)?.resource;
-      await apiUpdateResource(editId, input);
-      for (const session of sessionsForResource(editId)) {
-        session.title = input.hostname;
-        session.target = `${input.user}@${input.ip || input.hostname}:${input.port}`;
-      }
-      writeNotice(`Updated ${resource?.hostname ?? 'resource'}.`);
-    } else if (mode === 'subsystem') {
-      const subsystem = await apiAddSubsystem(parentId, input);
-      createdResourceID = subsystem.id;
-      writeNotice(`Added ${subsystem.type} ${subsystem.hostname}.`);
-    } else {
-      const host = await apiAddHost(input);
-      createdResourceID = host.id;
-      writeNotice(`Added host ${host.hostname}.`);
-    }
-    closeResourcePanel();
-    await refreshHosts();
-    const createdResource = createdResourceID ? findResource(createdResourceID)?.resource : null;
-    if (createdResource) {
-      selectResource(createdResource);
-      revealSidebarResource(hostsScroll, createdResource.id);
-    }
-    renderTabs();
-  });
-}
 
 async function createResourceTag(name) {
   const created = await withBusy(() => apiCreateTag(name));
@@ -839,32 +812,6 @@ async function createResourceTag(name) {
   return created;
 }
 
-async function submitWebApp({ editId, input }) {
-  await withBusy(async () => {
-    let createdWebAppID = '';
-    if (editId) {
-      await apiUpdateWebApp(editId, input);
-      const tab = webAppTabForResource(editId);
-      if (tab) {
-        tab.title = input.name;
-        tab.target = input.connectionMode === 'tunnel' ? `${input.url} via SSH` : input.url;
-      }
-      writeNotice(`Updated ${input.name}.`);
-    } else {
-      const webApp = await apiAddWebApp(input);
-      createdWebAppID = webApp.id;
-      writeNotice(`Added Web App ${input.name}.`);
-    }
-    closeWebAppPanel();
-    await refreshHosts();
-    const createdWebApp = createdWebAppID ? findResource(createdWebAppID)?.resource : null;
-    if (createdWebApp) {
-      selectResource(createdWebApp);
-      revealSidebarResource(hostsScroll, createdWebApp.id);
-    }
-    renderTabs();
-  });
-}
 
 function toggleAddResourceMenu() {
   const menu = document.querySelector('#add-resource-menu');
@@ -1044,16 +991,6 @@ async function launchWebApp(webApp, auth = null, { promptAuth = true } = {}) {
   });
 }
 
-async function launchWebAppWithHostKeyPrompt(input, gateway) {
-  try {
-    return await apiLaunchWebApp(input);
-  } catch (error) {
-    if (!gateway || input.acceptHostKey || input.replaceHostKey) throw error;
-    const retryInput = await confirmHostKeyChange(error, gateway, 'Trust and open Web App');
-    if (!retryInput) throw error;
-    return await apiLaunchWebApp({ ...input, ...retryInput });
-  }
-}
 
 async function openWebAppAuthPanel(webApp, gateway, message = '') {
   await loadKeys();
@@ -2054,144 +1991,7 @@ function setKeyInstallStatus(message, kind) {
   sshKeysPanel.setStatus('install', message, kind);
 }
 
-async function startSSHSessionWithHostKeyPrompt(input, resource, confirmLabel = 'Trust and continue') {
-  try {
-    return await apiStartSSHSession(input);
-  } catch (error) {
-    if (input.acceptHostKey || input.replaceHostKey) throw error;
-    const retryInput = await confirmHostKeyChange(error, resource, confirmLabel);
-    if (!retryInput) throw error;
-    return await apiStartSSHSession({ ...input, ...retryInput });
-  }
-}
 
-async function startSSHTunnelWithHostKeyPrompt(input, resource) {
-	try {
-		return await apiStartSSHTunnel(input);
-	} catch (error) {
-		const publicBind = parsePublicTunnelBindError(error);
-		if (publicBind && !input.allowPublicBind) {
-			const warning = input.type === 'socks'
-				? `This exposes an unauthenticated SOCKS proxy on ${publicBind.host}. Anyone who can reach this address may use the tunnel.`
-				: `This exposes the tunnel listener on ${publicBind.host} instead of loopback.`;
-			const confirmed = await openConfirmModal({
-				kicker: 'Public Tunnel',
-				title: `Bind tunnel to ${publicBind.host}?`,
-				message: `${warning}\n\nContinue only if this network exposure is intentional.`,
-				confirmLabel: 'Bind Publicly',
-			});
-			if (!confirmed) throw error;
-			return await startSSHTunnelWithHostKeyPrompt({ ...input, allowPublicBind: true }, resource);
-		}
-		if (input.acceptHostKey || input.replaceHostKey) throw error;
-		const retryInput = await confirmHostKeyChange(error, resource, 'Trust and start tunnel');
-		if (!retryInput) throw error;
-		return await apiStartSSHTunnel({ ...input, ...retryInput });
-  }
-}
-
-async function installSSHKeyWithHostKeyPrompt(input, resource) {
-  try {
-    return await apiInstallSSHKey(input);
-  } catch (error) {
-    if (input.acceptHostKey || input.replaceHostKey) throw error;
-    const retryInput = await confirmHostKeyChange(error, resource, 'Trust and install key');
-    if (!retryInput) throw error;
-    return await apiInstallSSHKey({ ...input, ...retryInput });
-  }
-}
-
-async function confirmHostKeyChange(error, resource, confirmLabel) {
-  const hostKey = parseUnknownHostKeyError(error);
-  const target = `${resource.user}@${resource.ip || resource.hostname}:${resource.port}`;
-  if (hostKey) {
-    const confirmed = await openConfirmModal({
-      kicker: 'SSH Host Key',
-      title: `Trust ${resource.hostname}?`,
-      message: `Verify the server fingerprint before continuing.\n\n${target}\nFingerprint: ${hostKey.fingerprint}`,
-      confirmLabel,
-    });
-    return confirmed ? { acceptHostKey: true } : null;
-  }
-
-  const mismatch = parseHostKeyMismatchError(error);
-  if (!mismatch) return null;
-  const confirmed = await openConfirmModal({
-    kicker: 'SSH Host Key Changed',
-    title: `Replace trusted key for ${resource.hostname}?`,
-    message: `The server identity changed. Verify the new fingerprint before continuing.\n\n${target}\nTrusted: ${mismatch.expected}\nNew: ${mismatch.actual}`,
-    confirmLabel: 'Replace Trusted Key',
-  });
-  return confirmed ? { replaceHostKey: true } : null;
-}
-
-function connectErrorMessage(error, resource) {
-	const detail = errorDetail(error);
-	if (error?.stage === 'terminal-ui') {
-		return `Could not open the terminal interface for ${resource.hostname}: ${detail}`;
-	}
-  if (isLocalResource(resource)) {
-    return `Could not start local shell: ${detail || 'unknown error'}`;
-  }
-  const target = `${resource.user}@${resource.ip || resource.hostname}:${resource.port}`;
-  const unknownHostKey = parseUnknownHostKeyError(error);
-  if (unknownHostKey) {
-    return `Could not verify ${target}: SSH host key was not trusted.`;
-  }
-  const mismatch = parseHostKeyMismatchError(error);
-  if (mismatch) {
-    return `Could not verify ${target}: SSH host key changed. Expected ${mismatch.expected}, got ${mismatch.actual}.`;
-  }
-  if (isCredentialStoreError(error)) {
-    return `Could not access the system keyring for ${resource.hostname}: ${detail}`;
-  }
-  if (isAuthError(error)) {
-    return `Could not authenticate to ${target}. Enter the remote password or configure a valid SSH key.`;
-  }
-  if (/host key|knownhosts|known host/i.test(detail)) {
-    return `Could not verify ${target}. Use "Skip host key verification" only if you accept the security risk.`;
-  }
-  if (/timeout|deadline|i\/o timeout|operation timed out|context canceled|context deadline exceeded/i.test(detail)) {
-    return `Could not connect to ${target}: connection timed out.`;
-  }
-  if (/no route to host|network is unreachable|host is down/i.test(detail)) {
-    return `Could not connect to ${target}: host is unreachable.`;
-  }
-  if (/connection refused/i.test(detail)) {
-    return `Could not connect to ${target}: connection refused.`;
-  }
-  return `Could not connect to ${target}: ${detail || 'unknown error'}`;
-}
-
-function isAuthMessage(message) {
-  return /authenticate|authentication|password|SSH key|permission denied/i.test(String(message ?? ''));
-}
-
-function keyInstallErrorMessage(error, resource) {
-	const detail = errorDetail(error);
-  const target = `${resource.user}@${resource.ip || resource.hostname}:${resource.port}`;
-  const unknownHostKey = parseUnknownHostKeyError(error);
-  if (unknownHostKey) {
-    return `Could not verify ${target}: SSH host key was not trusted.`;
-  }
-  const mismatch = parseHostKeyMismatchError(error);
-  if (mismatch) {
-    return `Could not verify ${target}: SSH host key changed. Expected ${mismatch.expected}, got ${mismatch.actual}.`;
-  }
-  if (isAuthError(error)) {
-    return `Could not connect to ${target} to install the SSH key. Enter the remote password or configure a valid existing key.`;
-  }
-  if (/host key|knownhosts|known host/i.test(detail)) {
-    return `Could not verify ${target}. Use "Skip host key verification" only if you accept the security risk.`;
-  }
-  if (/timeout|deadline|i\/o timeout/i.test(detail)) {
-    return `Could not reach ${target} to install the SSH key: connection timed out.`;
-  }
-  if (/connection refused/i.test(detail)) {
-    return `Could not reach ${target} to install the SSH key: connection refused.`;
-  }
-  return `Could not install the SSH key on ${target}: ${detail || 'unknown error'}`;
-}
 
 function renderTunnelStatus() {
   const selected = findResource(state.selectedId)?.resource;
