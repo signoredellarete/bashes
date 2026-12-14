@@ -45,7 +45,7 @@ Status on 2026-12-14 for branch `feature/v2-modular-architecture`:
 | 0 - Baseline and contracts | Complete | Desktop adapters, error/event contracts and architecture guards are in place. |
 | 1 - Backend application boundaries | Complete | Data and connection workflows are independent of Wails and native operations use injectable adapters. |
 | 2 - Runtime manager | Complete | Native runtimes have backend ownership, common lifecycle state and deterministic cleanup tests. |
-| 3 - Frontend modularization | Awaiting native preview validation | Feature workflows are extracted. Headless checks pass; final focus, keyboard and layout parity must be verified in the native WebViews. |
+| 3 - Frontend modularization | Complete | Feature workflows are extracted. Native preview `8165e4d` passed the final desktop checks on macOS, Linux and Windows. |
 | 4 - Transfer reliability | Complete | Conflicts, rollback, bounded traversal, structured errors, retry and ETA have deterministic contracts and tests. |
 | 5 - Plugin foundation | Complete | Discovery, compatibility, explicit enablement, permissions, protocol supervision and the dedicated Plugins menu have tested contracts. |
 | 6 - First optional plugin | Deferred | Remote text editing is the leading candidate, after core stabilization. |
@@ -165,9 +165,8 @@ Status on 2026-12-14 for branch `feature/v2-modular-architecture`:
 - plugin package details are documented in
   [PLUGIN_MANIFEST.md](PLUGIN_MANIFEST.md).
 
-The next implementation milestone is completing frontend modularization in
-Phase 3. File transfer reliability and the plugin foundation now have explicit,
-tested contracts. Finish the core before starting any optional plugin.
+Phases 0 through 5 are complete. Before implementing the first optional plugin,
+confirm its scope; remote text editing remains the preferred candidate.
 
 ## Technology decisions
 
@@ -445,11 +444,11 @@ Exit condition: no native resource relies on frontend cleanup for correctness.
 - [x] Extract the file-transfer modal shell around the existing Svelte file
   manager and transfer queue.
 - [x] Extract SSH key inventory, generation, import and installation views.
-- [-] Preserve UI dimensions, colors, shortcuts, focus and modal behavior with
+- [x] Preserve UI dimensions, colors, shortcuts, focus and modal behavior with
   focused automated and desktop preview tests.
 - [x] Exercise the production bundle in headless Chromium with fixture desktop
   bindings: select a host, open/close Keys, open Tags and dismiss with Escape.
-- [ ] Native preview on macOS, Linux and Windows: from a live terminal open
+- [x] Native preview on macOS, Linux and Windows: from a live terminal open
   Keys, close with X, type without clicking; repeat with Tags/Escape. Check
   that the footer and sidebar remain in place and the active tab is unchanged.
 - [x] Split CSS by tokens, layout and feature while keeping one generated bundle.
