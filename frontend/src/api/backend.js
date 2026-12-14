@@ -33,6 +33,8 @@ const METHOD_NAMES = Object.freeze({
   getWebAppBrowserSettings: 'GetWebAppBrowserSettings',
   saveWebAppBrowserSettings: 'SaveWebAppBrowserSettings',
   getPluginInventory: 'GetPluginInventory',
+  listOnlinePlugins: 'ListOnlinePlugins',
+  installOnlinePlugin: 'InstallOnlinePlugin',
   openEditor: 'OpenEditor',
   setPluginEnabled: 'SetPluginEnabled',
   launchWebApp: 'LaunchWebApp',

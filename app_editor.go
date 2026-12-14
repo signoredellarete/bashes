@@ -15,6 +15,41 @@ import (
 
 const editorID = "org.bashes.editor"
 
+// Only preview builds receive an Actions run ID; production uses releases.
+var pluginPreviewRun string
+
+func (a *App) ListOnlinePlugins() ([]plugin.Offer, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return plugin.Online(ctx, pluginPreviewRun)
+}
+
+func (a *App) InstallOnlinePlugin(id, version string) error {
+	offers, err := a.ListOnlinePlugins()
+	if err != nil {
+		return err
+	}
+	for _, offer := range offers {
+		if offer.ID != id || offer.Version != version {
+			continue
+		}
+		if a.hasEditors() {
+			return errors.New("close Editor before updating it")
+		}
+		data, err := offer.Download(context.Background())
+		if err != nil {
+			return err
+		}
+		a.editorMu.Lock()
+		defer a.editorMu.Unlock()
+		if len(a.editorWindows) != 0 {
+			return errors.New("close Editor before updating it")
+		}
+		return a.pluginRegistry.Install(offer, data)
+	}
+	return errors.New("plugin offer is no longer available")
+}
+
 func (a *App) hasEditors() bool {
 	a.editorMu.Lock()
 	defer a.editorMu.Unlock()

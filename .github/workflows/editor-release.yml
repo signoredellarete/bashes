@@ -1,0 +1,63 @@
+name: Publish Editor plugin
+on:
+  push:
+    tags: ['editor-v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15-intel, os: darwin, arch: universal}
+          - {runner: windows-2022, os: windows, arch: amd64}
+          - {runner: windows-2022, os: windows, arch: arm64}
+          - {runner: ubuntu-22.04, os: linux, arch: amd64, gtk: '4.0'}
+          - {runner: ubuntu-24.04, os: linux, arch: amd64, gtk: '4.1'}
+          - {runner: ubuntu-24.04-arm, os: linux, arch: arm64, gtk: '4.1'}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v6
+        with: {node-version: 24}
+      - name: Validate release version
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "editor-v$(node -p "require('./plugins/editor/manifest.json').version")"
+      - if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-${{ matrix.gtk }}-dev
+      - shell: bash
+        run: |
+          bash scripts/package-editor.sh ${{ matrix.os }} ${{ matrix.arch }} ${{ matrix.gtk == '4.1' && 'webkit2_41' || '' }}
+          for file in dist/editor-*.tar.gz; do mv "$file" "dist/api$(node -p "require('./plugins/editor/manifest.json').apiVersion")-$(basename "$file")"; done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: package-${{ matrix.runner }}-${{ matrix.arch }}
+          path: dist/api*-editor-*.tar.gz
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with: {pattern: 'package-*', path: packages, merge-multiple: true}
+      - name: Publish independently of Bashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.PLUGIN_RELEASE_ED25519_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "${SIGNING_KEY:?Missing plugin publisher key}" > "$key"
+          for file in packages/*.tar.gz; do
+            openssl pkeyutl -sign -rawin -inkey "$key" -in "$file" -out "$file.sig"
+          done
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "Editor ${GITHUB_REF_NAME#editor-v}" --notes "Remote text editor plugin for Bashes."

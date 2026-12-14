@@ -620,6 +620,8 @@ const pluginsPanel = mount(PluginsPanel, {
   target: document.querySelector('#plugins-root'),
   props: {
     load: refreshEditorAvailability,
+    catalog: backend.listOnlinePlugins,
+    install: backend.installOnlinePlugin,
     restoreFocus: restoreTerminalFocusAfterOverlay,
     notifyError: (message) => writeNotice(message, 'error'),
     save: createPluginPreferences({

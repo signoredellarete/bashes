@@ -1,12 +1,11 @@
 # Testing the Editor preview
 
-Download the Bashes desktop artifact and the matching Editor artifact from
-the **same Actions run**. Linux amd64 users need the same WebKitGTK ABI
-as their working Bashes executable. Extract the Editor artifact ZIP,
-then extract its inner tar.gz into the directory shown under
-**Plugins > Manage Plugins**. The resulting path must be
-`<plugins>/org.bashes.editor/manifest.json`, with the executable and
-`ui/` beside the manifest. Reopen Manage Plugins, enable Editor and save.
+Download just the Bashes desktop artifact. Open **Plugins > Manage Plugins**,
+click **Install** beside Editor, then **Enable** and confirm the permissions.
+Bashes selects its platform and Linux WebKitGTK ABI automatically. If the
+preview package is still building, use Refresh after that job finishes.
+Expired preview assets require a fresh desktop preview. Stable plugin
+updates use independent GitHub releases and do not require a Bashes update.
 
 1. Connect an SSH tab, click Editor, navigate to a disposable text file,
    edit it and save. Verify the contents in the terminal.

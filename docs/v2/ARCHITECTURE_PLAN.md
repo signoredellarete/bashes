@@ -491,6 +491,8 @@ Follow the [plugin development and release rules](PLUGIN_DEVELOPMENT.md).
 - [x] Wire the tab-scoped SFTP bridge, separate Monaco window, directory
   navigation, conflict comparison and toolbar indicator for the preview.
 - [x] Package Editor separately as a manually installed preview artifact.
+- [x] Discover compatible online packages and install/update from Manage Plugins;
+  enforce archive integrity and keep enablement separate.
 - [ ] Validate native window behavior and finish recovery for interrupted edits.
 - [ ] Verify installation, updates, cleanup and diagnostics on supported platforms.
 

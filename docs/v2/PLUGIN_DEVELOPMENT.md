@@ -10,8 +10,22 @@ Bashes discovers manually installed packages, checks compatibility, requests
 explicit enablement and supervises native plugin processes. Follow the
 [manifest and process contract](PLUGIN_MANIFEST.md) for executable paths,
 permissions, handshake and shutdown. A separate process is not a sandbox.
-The [Editor preview](EDITOR_PREVIEW.md) is installed manually.
-Installation and updates from GitHub within Bashes are still planned.
+Manage Plugins combines local inventory and compatible GitHub offers. Use
+Install, then Enable. See the [Editor preview](EDITOR_PREVIEW.md).
+
+Distribution trust: the desktop client trusts the official repository's
+GitHub API over verified HTTPS for asset names, versions and SHA-256 digests.
+It accepts no frontend-supplied download URL or digest. Stable packages use
+API-prefixed release assets. Preview builds pin the Actions run at compile
+time and verify the outer ZIP against GitHub's digest before unpacking it;
+nightly.link provides anonymous transport only. Stable archives additionally
+require an Ed25519 detached signature. Before the first stable plugin release,
+the maintainer generates an Ed25519 key offline, puts the private PKCS8 PEM
+in the publishing secret `PLUGIN_RELEASE_ED25519_PEM` and pins the Base64 raw
+32-byte public key in `internal/plugin/catalog.go:releasePublicKey` in a
+reviewed core commit. An empty key fails closed. Rotate by shipping the new
+public key to the core before publishing with the new private key. Preview
+builds trust GitHub Actions provenance, not this stable publishing key.
 
 ## One repository, independent releases
 
