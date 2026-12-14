@@ -294,6 +294,7 @@ func readProtocolFrame(reader *bufio.Reader) ([]byte, error) {
 func pluginEnvironment(environment []string) []string {
 	allowed := map[string]struct{}{
 		"HOME": {}, "LANG": {}, "PATH": {}, "SYSTEMROOT": {}, "TEMP": {}, "TMP": {}, "TMPDIR": {}, "WINDIR": {},
+		"DISPLAY": {}, "WAYLAND_DISPLAY": {}, "XDG_RUNTIME_DIR": {}, "XAUTHORITY": {}, "LOCALAPPDATA": {}, "APPDATA": {},
 	}
 	result := make([]string, 0, len(environment))
 	for _, item := range environment {

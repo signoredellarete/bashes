@@ -10,7 +10,8 @@ Bashes discovers manually installed packages, checks compatibility, requests
 explicit enablement and supervises native plugin processes. Follow the
 [manifest and process contract](PLUGIN_MANIFEST.md) for executable paths,
 permissions, handshake and shutdown. A separate process is not a sandbox.
-GitHub installation, updates and the remote editor are planned.
+The [Editor preview](EDITOR_PREVIEW.md) is installed manually.
+Installation and updates from GitHub within Bashes are still planned.
 
 ## One repository, independent releases
 

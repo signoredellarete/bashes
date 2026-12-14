@@ -47,6 +47,8 @@ const (
 )
 
 type App struct {
+	editorMu         sync.Mutex
+	editorWindows    map[string]*plugin.Process
 	ctx              context.Context
 	lifecycleMu      sync.RWMutex
 	shutdownOnce     sync.Once
@@ -209,7 +211,11 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 }
 
-func (a *App) beforeClose(context.Context) bool {
+func (a *App) beforeClose(ctx context.Context) bool {
+	if a.hasEditors() {
+		_, _ = a.desktopRuntime.MessageDialog(ctx, desktop.MessageDialogOptions{Title: "Editor is open", Message: "Close your Editor windows before quitting Bashes."})
+		return true
+	}
 	a.beginShutdown()
 	return false
 }
@@ -419,6 +425,9 @@ func (a *App) prepareHostsFileImportWithStore(path string, user string, sshConfi
 }
 
 func (a *App) ImportDatabase(path string) error {
+	if a.hasEditors() {
+		return errors.New("close Editor windows before importing a database")
+	}
 	if err := a.database.Import(path); err != nil {
 		return err
 	}
@@ -705,6 +714,7 @@ func nestedResourceIDsForDelete(subsystems []domain.Endpoint, id string) []strin
 }
 
 func (a *App) stopAllRuntimeConnections() {
+	a.stopEditors()
 	a.terminalSessions.StopAll()
 	a.tunnelRuntime.StopAll()
 	for _, id := range a.transfers.IDs() {

@@ -1,0 +1,126 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"time"
+
+	"github.com/signoredellarete/bashes/internal/plugin"
+)
+
+const editorID = "org.bashes.editor"
+
+func (a *App) hasEditors() bool {
+	a.editorMu.Lock()
+	defer a.editorMu.Unlock()
+	return len(a.editorWindows) != 0
+}
+
+func (a *App) OpenEditor(id string) error {
+	a.editorMu.Lock()
+	defer a.editorMu.Unlock()
+	candidate, err := a.pluginRegistry.EnabledCandidate(editorID)
+	if err != nil {
+		return err
+	}
+	ctx := a.runtimeContext()
+	if ctx == nil {
+		return errors.New("desktop is not running")
+	}
+	if p := a.editorWindows[id]; p != nil {
+		var ok bool
+		return p.Call(ctx, "focus", nil, &ok)
+	}
+	channel, err := a.sessions.OpenSFTPChannel(id)
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		channel.Close()
+		return err
+	}
+	var secret [32]byte
+	if _, err = rand.Read(secret[:]); err != nil {
+		listener.Close()
+		channel.Close()
+		return err
+	}
+	p, err := plugin.StartProcess(ctx, candidate, version, 10*time.Second)
+	if err != nil {
+		listener.Close()
+		channel.Close()
+		return err
+	}
+	token := hex.EncodeToString(secret[:])
+	go bridgeEditor(listener.(*net.TCPListener), channel, token)
+	var ok bool
+	err = p.Call(ctx, "open", map[string]string{"address": listener.Addr().String(), "token": token}, &ok)
+	if err != nil || !ok {
+		listener.Close()
+		channel.Close()
+		p.Stop(ctx)
+		if err == nil {
+			return errors.New("editor did not open")
+		}
+		return err
+	}
+	if a.editorWindows == nil {
+		a.editorWindows = make(map[string]*plugin.Process)
+	}
+	a.editorWindows[id] = p
+	a.emitData("editor:window", map[string]any{"id": id, "open": true})
+	go func() {
+		<-p.Done()
+		listener.Close()
+		channel.Close()
+		a.editorMu.Lock()
+		defer a.editorMu.Unlock()
+		if a.editorWindows[id] == p {
+			delete(a.editorWindows, id)
+			a.emitData("editor:window", map[string]any{"id": id, "open": false})
+		}
+	}()
+	return nil
+}
+
+// Expose one authenticated SFTP channel to its child, never SSH credentials.
+func bridgeEditor(listener *net.TCPListener, remote io.ReadWriteCloser, token string) {
+	defer listener.Close()
+	defer remote.Close()
+	deadline := time.Now().Add(15 * time.Second)
+	listener.SetDeadline(deadline)
+	for {
+		c, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		c.SetReadDeadline(deadline)
+		b := make([]byte, len(token))
+		if _, err := io.ReadFull(c, b); err != nil || subtle.ConstantTimeCompare(b, []byte(token)) != 1 {
+			c.Close()
+			continue
+		}
+		listener.Close()
+		c.SetReadDeadline(time.Time{})
+		defer c.Close()
+		go func() { io.Copy(remote, c); remote.Close() }()
+		io.Copy(c, remote)
+		return
+	}
+}
+
+func (a *App) stopEditors() {
+	a.editorMu.Lock()
+	list := a.editorWindows
+	a.editorWindows = nil
+	a.editorMu.Unlock()
+	for _, p := range list {
+		p.Stop(context.Background())
+	}
+}

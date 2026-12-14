@@ -13,6 +13,7 @@ import iconFolderOpen from '@tabler/icons/outline/folder-open.svg?raw';
 import iconKey from '@tabler/icons/outline/key.svg?raw';
 import iconMinus from '@tabler/icons/outline/minus.svg?raw';
 import iconPencil from '@tabler/icons/outline/pencil.svg?raw';
+import iconEditor from '@tabler/icons/outline/file-pencil.svg?raw';
 import iconPlugConnectedX from '@tabler/icons/outline/plug-connected-x.svg?raw';
 import iconPlus from '@tabler/icons/outline/plus.svg?raw';
 import iconRefresh from '@tabler/icons/outline/refresh.svg?raw';
@@ -273,6 +274,7 @@ app.innerHTML = `
           <div class="session-action-group">
             <button id="open-keys-panel" class="secondary icon-action" type="button" title="SSH keys" aria-label="SSH keys" disabled>${iconMarkup('key')}</button>
             <button id="open-file-transfer" class="secondary icon-action" type="button" title="Files" aria-label="Files" disabled>${iconMarkup('folder')}</button>
+            <button id="open-editor" class="secondary icon-action" type="button" title="Editor" aria-label="Editor" hidden>${iconEditor}</button>
             <button id="open-tunnel-panel" class="secondary icon-action" type="button" title="SSH tunnel" aria-label="SSH tunnel" disabled>${iconMarkup('arrows-transfer-up')}</button>
           </div>
           <div class="session-action-group">
@@ -593,14 +595,38 @@ settingsController = createSettingsController({
   notifySuccess: (message) => writeNotice(message),
 });
 
+const editorWindows = new Set();
+let editorEnabled = false;
+function renderEditorButton() {
+  const btn = document.querySelector('#open-editor');
+  const id = state.activeSessionId;
+  const tab = state.sessions.get(id);
+  btn.hidden = !editorEnabled || tab?.kind !== 'ssh' || tab.pending || (tab.closed && !editorWindows.has(id));
+  btn.classList.toggle('editor-window-open', editorWindows.has(id));
+}
+async function refreshEditorAvailability() {
+  const inventory = await apiGetPluginInventory();
+  editorEnabled = inventory.plugins?.some(p => p.id === 'org.bashes.editor' && p.available && p.enabled);
+  renderEditorButton();
+  return inventory;
+}
+refreshEditorAvailability().catch(() => {});
+onRuntimeEvent('editor:window', ({id, open}) => {
+  if (open) editorWindows.add(id); else editorWindows.delete(id);
+  renderEditorButton();
+});
+document.querySelector('#open-editor').onclick = () => backend.openEditor(state.activeSessionId).catch(error => writeNotice(String(error), 'error'));
 const pluginsPanel = mount(PluginsPanel, {
   target: document.querySelector('#plugins-root'),
   props: {
-    load: apiGetPluginInventory,
+    load: refreshEditorAvailability,
     restoreFocus: restoreTerminalFocusAfterOverlay,
     notifyError: (message) => writeNotice(message, 'error'),
     save: createPluginPreferences({
-      setPluginEnabled: apiSetPluginEnabled,
+      setPluginEnabled: async (id, value) => {
+        await apiSetPluginEnabled(id, value);
+        await refreshEditorAvailability();
+      },
       notifyError: (message) => writeNotice(message, 'error'),
       confirmPluginEnable: (plugins) => {
         const permissions = [...new Set(plugins.flatMap(plugin => plugin.permissions ?? []))];
@@ -1089,6 +1115,7 @@ function renderFileTransferBackgroundIndicator() {
 }
 
 function renderSelection() {
+  renderEditorButton();
   renderFileTransferBackgroundIndicator();
   sidebarResources.setSelection(state.selectedId);
 

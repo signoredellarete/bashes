@@ -488,9 +488,10 @@ Follow the [plugin development and release rules](PLUGIN_DEVELOPMENT.md).
 - [x] After core stabilization, confirm the editor scope against
   [REMOTE_EDITING.md](REMOTE_EDITING.md), including save conflicts and recovery.
 - [x] Test bounded UTF-8 reads, revision checks and staged SFTP writes independently of Files.
-- [ ] Wire the tab-scoped host bridge, separate Monaco window, remote tree,
-  conflict UI, dirty-buffer recovery and toolbar indicator.
-- [ ] Package the chosen plugin separately; keep optional binaries out of core.
+- [x] Wire the tab-scoped SFTP bridge, separate Monaco window, directory
+  navigation, conflict comparison and toolbar indicator for the preview.
+- [x] Package Editor separately as a manually installed preview artifact.
+- [ ] Validate native window behavior and finish recovery for interrupted edits.
 - [ ] Verify installation, updates, cleanup and diagnostics on supported platforms.
 
 ### Phase 7: Framework and release decision

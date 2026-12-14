@@ -322,7 +322,8 @@ svg.ti {
   color: #6b7280;
 }
 
-#open-file-transfer.file-transfer-backgrounded::after {
+#open-file-transfer.file-transfer-backgrounded::after,
+#open-editor.editor-window-open::after {
   position: absolute;
   top: 3px;
   right: 3px;

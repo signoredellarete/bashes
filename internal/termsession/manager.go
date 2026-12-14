@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golang.org/x/crypto/ssh"
 	"io"
 	"sort"
 	"strings"
@@ -59,6 +60,29 @@ type Manager struct {
 	mu       sync.RWMutex
 	sessions map[string]*Session
 	observer runtimestate.Observer
+}
+
+// OpenSFTPChannel borrows the authenticated transport, not the terminal PTY.
+func (m *Manager) OpenSFTPChannel(id string) (ssh.Channel, error) {
+	s, err := m.session(id)
+	if err != nil {
+		return nil, err
+	}
+	client, ok := s.client.(*ssh.Client)
+	if !ok || s.kind != KindSSH {
+		return nil, errors.New("an active SSH session is required")
+	}
+	ch, requests, err := client.OpenChannel("session", nil)
+	if err != nil {
+		return nil, err
+	}
+	go ssh.DiscardRequests(requests)
+	ok, err = ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"}))
+	if err != nil || !ok {
+		ch.Close()
+		return nil, errors.New("remote server refused the SFTP subsystem")
+	}
+	return ch, nil
 }
 
 func NewManager() *Manager {

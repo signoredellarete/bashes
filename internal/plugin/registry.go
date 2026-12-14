@@ -52,6 +52,20 @@ func (r *Registry) Inventory() (Inventory, error) {
 	return r.inventory()
 }
 
+// EnabledCandidate rechecks local consent and executable resolution at launch.
+func (r *Registry) EnabledCandidate(id string) (Candidate, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	settings, err := r.settings.Load()
+	if err != nil {
+		return Candidate{}, err
+	}
+	if _, ok := stringSet(settings.EnabledPlugins)[id]; !ok {
+		return Candidate{}, errors.New("plugin is not enabled")
+	}
+	return r.availableCandidate(id)
+}
+
 func (r *Registry) SetEnabled(id string, enabled bool) (PluginInfo, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
