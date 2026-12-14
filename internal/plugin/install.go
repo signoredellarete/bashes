@@ -162,3 +162,32 @@ func (r *Registry) Install(o Offer, data []byte) error {
 	}
 	return nil
 }
+
+// Uninstall only accepts package IDs supported by the managed installer.
+func (r *Registry) Uninstall(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id != OfficialEditor {
+		return errors.New("unknown managed plugin")
+	}
+	settings, err := r.settings.Load()
+	if err != nil {
+		return err
+	}
+	if _, enabled := stringSet(settings.EnabledPlugins)[id]; enabled {
+		return errors.New("disable the plugin before uninstalling it")
+	}
+	dir := filepath.Join(r.root, id)
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("invalid plugin directory")
+	}
+	m, err := LoadManifest(dir)
+	if err != nil || m.ID != id {
+		return errors.New("refusing to remove an unrecognized package")
+	}
+	return os.RemoveAll(dir)
+}

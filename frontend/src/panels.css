@@ -50,18 +50,16 @@
 
 .panel-card .settings-plugin-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 8px;
   border-bottom: 1px solid #e1e5ea;
   padding: 8px 2px;
 }
 
-.panel-card .settings-plugin-row > input {
-  width: 14px;
-  height: 14px;
-  margin: 2px 0 0;
-}
+.plugin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.panel-card .plugin-actions button { width: auto; height: 26px; padding: 2px 8px; font-size: 12px; }
+.plugin-actions svg { display: block; width: 15px; height: 15px; }
 
 .settings-plugin-row.unavailable {
   opacity: 0.78;

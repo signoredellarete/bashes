@@ -12,6 +12,8 @@ explicit enablement and supervises native plugin processes. Follow the
 permissions, handshake and shutdown. A separate process is not a sandbox.
 Manage Plugins combines local inventory and compatible GitHub offers. Use
 Install, then Enable. See the [Editor preview](EDITOR_PREVIEW.md).
+To reclaim disk space, disable a managed plugin and choose Uninstall. Close
+any Editor windows first; removal affects the local package, not remote files.
 
 Distribution trust: the desktop client trusts the official repository's
 GitHub API over verified HTTPS for asset names, versions and SHA-256 digests.

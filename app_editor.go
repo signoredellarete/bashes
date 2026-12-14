@@ -56,6 +56,15 @@ func (a *App) hasEditors() bool {
 	return len(a.editorWindows) != 0
 }
 
+func (a *App) UninstallPlugin(id string) error {
+	a.editorMu.Lock()
+	defer a.editorMu.Unlock()
+	if id == editorID && len(a.editorWindows) != 0 {
+		return errors.New("close Editor before uninstalling it")
+	}
+	return a.pluginRegistry.Uninstall(id)
+}
+
 func (a *App) OpenEditor(id string) error {
 	a.editorMu.Lock()
 	defer a.editorMu.Unlock()

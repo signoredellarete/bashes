@@ -622,6 +622,12 @@ const pluginsPanel = mount(PluginsPanel, {
     load: refreshEditorAvailability,
     catalog: backend.listOnlinePlugins,
     install: backend.installOnlinePlugin,
+    uninstall: backend.uninstallPlugin,
+    confirmUninstall: (plugin) => openConfirmModal({
+      kicker: 'Plugins', title: 'Uninstall ' + plugin.name + '?',
+      message: 'Remove the installed plugin files from this computer?',
+      confirmLabel: 'Uninstall', danger: true,
+    }),
     restoreFocus: restoreTerminalFocusAfterOverlay,
     notifyError: (message) => writeNotice(message, 'error'),
     save: createPluginPreferences({

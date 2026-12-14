@@ -1,6 +1,7 @@
 <script>
   import iconX from '@tabler/icons/outline/x.svg?raw';
-  let { load, catalog, install, save, restoreFocus, notifyError } = $props();
+  import iconTrash from '@tabler/icons/outline/trash.svg?raw';
+  let { load, catalog, install, uninstall, confirmUninstall, save, restoreFocus, notifyError } = $props();
   let visible = $state(false), busy = $state(''), loading = $state(false);
   let plugins = $state([]), offers = $state([]), problem = $state('');
   let generation = 0;
@@ -24,11 +25,14 @@
     finally{if(token===generation)loading=false}
   }
   export function close(){if(busy)return;generation++;visible=false;restoreFocus()}
-  async function change(local,offer,download){
+  async function change(local,offer,action){
     if(busy)return;
     busy=(local??offer).id;
     try{
-      if(download)await install(offer.id,offer.version);
+      if(action==='uninstall'){
+        if(!await confirmUninstall(local))return;
+        await uninstall(local.id);
+      }else if(action==='install')await install(offer.id,offer.version);
       else if(!await save([local],[{...local,enabled:!local.enabled}]))return;
       plugins=(await load()).plugins??[];
     }catch(err){notifyError(String(err))}
@@ -44,16 +48,23 @@
       {#each rows as {local,offer}}
         <div class="settings-plugin-row"><span class="settings-plugin-copy">
           <strong>{(local??offer).name}</strong>
-          <small>{local?.version ? 'Installed: '+local.version : 'Not installed'}{offer ? ' · Online: '+offer.version : ''}</small>
+          <span class="settings-plugin-version">{local?.version ?? offer?.version ?? ''}</span>
+          {#if local?.version && offer && newer(offer.version,local.version)}<small>Update available: {offer.version}</small>{/if}
           {#if local?.description}<small>{local.description}</small>{/if}
           {#if local?.error}<small>{local.error}</small>{/if}
         </span>
+        <div class="plugin-actions">
         {#if offer && (!local?.version || newer(offer.version,local.version))}
-          <button type="button" onclick={()=>change(local,offer,true)}>{busy===offer.id?'Working…':local?.version?'Update':'Install'}</button>
+          <button type="button" onclick={()=>change(local,offer,'install')}>{local?.version?'Update':'Install'}</button>
         {/if}
         {#if local?.available || local?.enabled}
-          <button type="button" class="secondary" onclick={()=>change(local,offer,false)}>{local.enabled?'Disable':'Enable'}</button>
-        {/if}</div>
+          <button type="button" class="secondary" onclick={()=>change(local,offer,'toggle')}>{local.enabled?'Disable':'Enable'}</button>
+        {/if}
+        {#if local?.managed && !local.enabled}
+          <button type="button" class="secondary" title="Uninstall" aria-label="Uninstall" onclick={()=>change(local,offer,'uninstall')}>{@html iconTrash}</button>
+        {/if}
+        {#if busy && busy===(local??offer).id}<small role="status">Working…</small>{/if}
+        </div></div>
       {/each}
       {#if loading}<p role="status">Checking online catalog…</p>
       {:else if problem}<p role="status">{problem}</p>

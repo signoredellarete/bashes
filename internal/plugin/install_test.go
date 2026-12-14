@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -76,6 +77,32 @@ func TestDownloadRejectsChecksumMismatch(t *testing.T) {
 	defer srv.Close()
 	if _, err := (Offer{url: srv.URL, digest: "invalid"}).Download(context.Background()); err == nil {
 		t.Fatal("accepted corrupt download")
+	}
+}
+
+func TestUninstallManagedPlugin(t *testing.T) {
+	root := t.TempDir()
+	r := NewRegistry(root, "linux", "amd64", appsettings.NewRepository(filepath.Join(t.TempDir(), "settings.json")))
+	if err := r.Install(Offer{ID: OfficialEditor, Version: "1.0.0"}, editorPackage(t, "1.0.0", "", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.SetEnabled(OfficialEditor, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Uninstall(OfficialEditor); err == nil {
+		t.Fatal("removed enabled plugin")
+	}
+	if _, err := r.SetEnabled(OfficialEditor, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Uninstall("../other"); err == nil {
+		t.Fatal("accepted arbitrary path")
+	}
+	if err := r.Uninstall(OfficialEditor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, OfficialEditor)); !os.IsNotExist(err) {
+		t.Fatalf("package still present: %v", err)
 	}
 }
 
