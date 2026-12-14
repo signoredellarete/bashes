@@ -36,15 +36,14 @@ import {
   writeClipboardText as writeClipboard,
 } from './api/runtime.js';
 import { externalHttpURL } from './external-links.js';
-import { connectPanelData } from './connections/connect-model.js';
+import { createConnectionPanels } from './connections/panel-controller.js';
+import { createResourceDeletion } from './resources/delete-controller.js';
 import { mountConnectPanel } from './connections/mount.js';
 import {
   LOCAL_RESOURCE_ID,
   findWorkspaceResource,
   isLocalResource,
   localResource,
-  nestedResourceIDs,
-  resourceIDsForSelection,
   resourceName,
   resourceTarget,
 } from './features/resources/model.js';
@@ -60,11 +59,11 @@ import PluginsPanel from './plugins/PluginsPanel.svelte';
 import { createPluginPreferences } from './plugins/preferences.js';
 import { mountTagPanel } from './tags/mount.js';
 import { mountTagFilters } from './tags/filters-mount.js';
-import { tagFilterData } from './tags/filter-model.js';
-import { tagPanelData as createTagPanelData } from './tags/panel-model.js';
+import { createKeyController } from './ssh-keys/controller.js';
+import { createTagController } from './tags/controller.js';
 import { errorDetail, isAuthError } from './ssh-errors.js';
 import { createConnectionPrompts } from './connections/prompts.js';
-import { connectErrorMessage, keyInstallErrorMessage, isAuthMessage } from './connections/messages.js';
+import { connectErrorMessage } from './connections/messages.js';
 import {
   pendingSessionForResource as pendingSessionForResourceFromState,
   realSessionsForResource as realSessionsForResourceFromState,
@@ -83,8 +82,6 @@ import {
   persistTerminalSettings,
 } from './terminal-settings.js';
 import { revealSidebarResource, sidebarListInset } from './sidebar-scroll.js';
-import { loadTunnelPreference, saveTunnelPreference } from './tunnel-preferences.js';
-import { tunnelLabel, tunnelPanelData } from './tunnels/model.js';
 import { mountTunnelPanel } from './tunnels/mount.js';
 import { terminalTabsData, terminalKindLabel } from './terminal-tabs/model.js';
 import { mountTerminalTabs } from './terminal-tabs/mount.js';
@@ -92,34 +89,23 @@ import { createTerminalTabSorting } from './terminal-tabs/sorting.js';
 import { createTerminalController } from './terminal/controller.js';
 import { createTerminalOutputBuffer } from './terminal/output-buffer.js';
 import {
-  canonicalTag,
   mergeTagCatalog,
-  resourceTags,
 } from './resource-tags.js';
-import { isWebAppResource } from './web-apps/model.js';
 import { mountSidebarResources } from './sidebar/mount.js';
 import { resourceTooltip, sidebarTreeData } from './sidebar/model.js';
 import { createSidebarSorting } from './sidebar/sorting.js';
-import {
-  installInputForKey,
-  keyChoice,
-  keyChoiceLabel,
-  keyChoiceValue,
-  keySource,
-  sshKeysPanelData,
-} from './ssh-keys/model.js';
 import { mountSSHKeysPanel } from './ssh-keys/mount.js';
 import { mountFileTransferShell } from './file-transfer/shell-mount.js';
 import { createFileTransferWorkspaceController } from './file-transfer/workspace-controller.js';
 import { mountWebAppAuthPanel } from './web-apps/auth-mount.js';
-import { webAppAuthPanelData } from './web-apps/auth-model.js';
+import { createWebAppController } from './web-apps/controller.js';
 import { mountWebAppPanel } from './web-apps/panel-mount.js';
-import { webAppPanelData } from './web-apps/panel-model.js';
 import { mountWebAppWorkspace } from './web-apps/workspace-mount.js';
 import { webAppWorkspaceData } from './web-apps/workspace-model.js';
 import { createDragOutlineController } from './ui/drag-outline.js';
 import { createEditContextMenu } from './ui/edit-context-menu.js';
 import { createFieldHelpController } from './ui/field-help.js';
+import { createEscapeHandler, restoreAfterOverlay } from './ui/overlay-navigation.js';
 import { createTooltipController } from './ui/tooltip.js';
 import { createMessageCenter } from './messages/controller.js';
 import { createUpdateController } from './updates/controller.js';
@@ -148,8 +134,6 @@ const state = createAppState({ terminalSettings, storage: localStorage });
 let searchRenderFrame = 0;
 let sidebarRenderFrame = 0;
 let suppressTagFilterClickUntil = 0;
-let tagPopover = null;
-let tagPopoverRequest = 0;
 
 const FILE_TRANSFER_ENABLED = true;
 const backend = createBackendClient({
@@ -160,53 +144,31 @@ const backend = createBackendClient({
 });
 const {
   checkForUpdate: apiCheckForUpdate,
-  chooseSSHKeyDirectory: apiChooseSSHKeyDirectory,
   createTag: apiCreateTag,
-  deleteResource: apiDeleteResource,
-  deleteSSHKey: apiDeleteSSHKey,
-  deleteTag: apiDeleteTag,
-  deleteWebApp: apiDeleteWebApp,
-  generateSSHKey: apiGenerateSSHKey,
-  getAppInfo: apiGetAppInfo,
   getPluginInventory: apiGetPluginInventory,
-  getSSHKeyInventory: apiGetSSHKeyInventory,
-  getSSHKeySettings: apiGetSSHKeySettings,
-  getWebAppBrowserSettings: apiGetWebAppBrowserSettings,
   hasSavedPassword: apiHasSavedPassword,
   importFromHostsFile: apiImportFromHostsFile,
-  importSSHKeyPair: apiImportSSHKeyPair,
   installSSHKey: apiInstallSSHKey,
   launchWebApp: apiLaunchWebApp,
   listSSHTunnels: apiListSSHTunnels,
   listTags: apiListTags,
-  listWebAppBrowsers: apiListWebAppBrowsers,
   listWebAppRuntimes: apiListWebAppRuntimes,
   listWorkspace: apiListWorkspace,
-  readSSHPrivateKey: apiReadSSHPrivateKey,
-  readSSHPrivateKeyPath: apiReadSSHPrivateKeyPath,
-  readSSHPublicKey: apiReadSSHPublicKey,
-  readSSHPublicKeyPath: apiReadSSHPublicKeyPath,
-  renameTag: apiRenameTag,
-  reorderHosts: apiReorderHosts,
   reorderTopLevel: apiReorderTopLevel,
   resizeSSHSession: apiResizeSSHSession,
-  saveSSHKeySettings: apiSaveSSHKeySettings,
   saveWebAppBrowserSettings: apiSaveWebAppBrowserSettings,
   setPluginEnabled: apiSetPluginEnabled,
-  setResourceTags: apiSetResourceTags,
   startLocalSession: apiStartLocalSession,
   startSSHSession: apiStartSSHSession,
   startSSHTunnel: apiStartSSHTunnel,
-  startWebAppTunnel: apiStartWebAppTunnel,
   stopSSHSession: apiStopSSHSession,
   stopSSHTunnel: apiStopSSHTunnel,
-  stopWebAppTunnel: apiStopWebAppTunnel,
   supportsLocalShell: apiSupportsLocalShell,
   writeSSHSession: apiWriteSSHSession,
 } = backend;
 const { submitResource, submitWebApp } = createResourceSaves({
   api: backend, run: withBusy, find: findResource, sessions: sessionsForResource,
-  closeHost: closeResourcePanel, closeApp: closeWebAppPanel, refresh: refreshHosts, select: resource => selectResource(resource),
+  closeHost: closeResourcePanel, closeApp: () => closeWebAppPanel(), refresh: refreshHosts, select: resource => selectResource(resource),
   reveal: id => revealSidebarResource(hostsScroll, id), renderTabs, notify: message => writeNotice(message),
 });
 const {
@@ -500,6 +462,12 @@ const sshKeysPanel = mountSSHKeysPanel(document.querySelector('#ssh-keys-panel-r
   onbrowse: () => browseKeyDirectory(),
   onrescan: (announce) => rescanKeySources(announce),
 });
+const {
+  loadKeys, loadKeySettings, openKeysPanel, closeKeysPanel, renderKeysPanel, selectSSHKey, submitGenerateKey, submitImportKeyPair, submitKeyDirectory, submitInstallKey, showSelectedPrivateKey, copySelectedPublicKey, deleteSelectedManagedKey, browseKeyDirectory, rescanKeySources,
+} = createKeyController({
+  state, api: backend, sshKeysPanel, findResource, withBusy, writeNotice, refreshHosts,
+  installSSHKeyWithHostKeyPrompt, openConfirmModal, writeClipboard, restoreTerminalFocusAfterOverlay,
+});
 busyController = createBusyController({
   state,
   panels: [tagPanel, resourcePanel, webAppPanel, webAppAuthPanel, connectPanel, tunnelPanel, sshKeysPanel],
@@ -552,6 +520,17 @@ const terminalController = createTerminalController({
   reconnectSession: (sessionId) => reconnectClosedSession(sessionId),
   inputError: (kind, error) => writeNotice(`${terminalKindLabel(kind)} input error: ${error?.message ?? error}`),
 });
+const {
+  renderTagFilters, toggleTagPopover, closeTagPopover, updateResourceTagAssignment, toggleTagFilter, clearTagFilters, setTagFilterMode, openTagPanel, closeTagPanel, createManagedTag, renameManagedTag, deleteManagedTag, toggleTagPanelTag, clearTagPanelSelection,
+} = createTagController({
+  state, api: backend, tagPanel, tagFilters, findResource, withBusy, refreshHosts, writeNotice, sidebarSorting,
+  refreshSelection: () => { renderHosts(searchInput.value); renderSelection(); }, openConfirmModal, restoreTerminalFocusAfterOverlay,
+});
+const { deleteSelectedResource } = createResourceDeletion({
+  state, findResource, openConfirmModal, withBusy, webAppTabForResource: id => webAppTabForResource(id),
+  removeSessionFromUI: id => removeSessionFromUI(id), api: backend, writeNotice, refreshHosts,
+  sessionsForResource, stopSession: (...args) => stopSession(...args), tunnelsForResource, stopTunnel,
+});
 const terminalOutput = createTerminalOutputBuffer({ sessions: () => state.sessions });
 const {
   stop: stopSession, remove: removeSessionFromUI, closed: markSessionClosed,
@@ -572,12 +551,25 @@ const {
   state, clearPending: clearPendingTabs, createPane: terminalController.createPendingPane,
   isLocal: isLocalResource, target: resourceTarget, refresh: refreshTerminalUI,
 });
+const {
+  loadWebAppBrowserSettings, openWebAppPanel, closeWebAppPanel, openSelectedWebApp, toggleSelectedWebAppTunnel, launchWebApp, submitWebAppAuth, closeWebAppAuthPanel,
+} = createWebAppController({
+  state, api: backend, webAppPanel, webAppAuthPanel, openURL: url => menuActions.openURL(url),
+  resourceTagCatalog, showAppModal, writeNotice, restoreTerminalFocusAfterOverlay, findResource, withBusy,
+  renderSidebar: () => renderHosts(searchInput.value), renderSelection, renderTabs,
+  authInputFromPreference, launchWebAppWithHostKeyPrompt, promoteWebAppTab, loadKeys,
+});
+const { submitConnect, submitTunnel, openConnectPanel, closeConnectPanel, openTunnelPanel, closeTunnelPanel } = createConnectionPanels({
+  state, findResource, quickConnect: resource => quickConnect(resource), connectPanel, tunnelPanel, withBusy, writeNotice, startSSHSessionWithHostKeyPrompt,
+  attachStartedSession, refreshHosts, scheduleTerminalFit, tunnelForResource, renderTunnelStatus, startSSHTunnelWithHostKeyPrompt,
+  storage: localStorage, renderSidebar: () => renderHosts(searchInput.value), loadKeys, hasSavedPasswordFor, realSessionsForResource, restoreTerminalFocusAfterOverlay, loadTunnels,
+});
 const quickConnect = createQuickConnect({
   state, runConnection: withConnectionBusy, isLocal: isLocalResource,
   startLocal: () => apiStartLocalSession({ cols: 120, rows: 32 }),
   startSSH: resource => startSSHSessionWithHostKeyPrompt({
     resourceId: resource.id, ...authInputFromPreference(resource),
-    trustHostKey: trustHostKeyFromPreference(resource), cols: 120, rows: 32,
+    trustHostKey: false, cols: 120, rows: 32,
   }, resource, 'Trust and connect'),
   attach: attachStartedSession, pendingFor: pendingSessionForResource, remove: removeSessionFromUI,
   failed: (id, resource, message) => markSessionConnectionFailed(id, resource.hostname, resourceTarget(resource), message),
@@ -712,24 +704,14 @@ document.addEventListener('pointerdown', (event) => {
 window.addEventListener('pointerup', () => dragOutline.clearAll());
 window.addEventListener('pointercancel', () => dragOutline.clearAll());
 window.addEventListener('blur', () => dragOutline.clearAll());
-window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && appOverlays.isFileConflictOpen()) {
-    appOverlays.resolveFileConflict(null);
-  } else if (event.key === 'Escape' && appOverlays.isConfirmOpen()) {
-    resolveConfirmModal(false);
-  } else if (event.key === 'Escape' && appOverlays.isAppOpen()) {
-    closeAppModal();
-  } else if (event.key === 'Escape' && pluginsPanel.isOpen()) {
-    pluginsPanel.close();
-  } else if (event.key === 'Escape' && settingsPanel.isOpen()) {
-    settingsController.close();
-  } else if (event.key === 'Escape' && tagPanel.isOpen()) {
-    closeTagPanel();
-  } else if (event.key === 'Escape') {
-    fieldHelp.close();
-    editContextMenu.hide();
-  }
-});
+window.addEventListener('keydown', createEscapeHandler([
+  [appOverlays.isFileConflictOpen, () => appOverlays.resolveFileConflict(null)],
+  [appOverlays.isConfirmOpen, () => resolveConfirmModal(false)],
+  [appOverlays.isAppOpen, closeAppModal],
+  [pluginsPanel.isOpen, () => pluginsPanel.close()],
+  [settingsPanel.isOpen, () => settingsController.close()],
+  [tagPanel.isOpen, closeTagPanel],
+], () => { fieldHelp.close(); editContextMenu.hide(); }));
 
 await loadCapabilities();
 await loadHosts();
@@ -744,6 +726,15 @@ window.setTimeout(() => {
     writeNotice(`Could not initialize local terminal UI: ${error?.message ?? error}`, 'error');
   });
 }, 0);
+
+async function hasSavedPasswordFor(resource) {
+  if (resource.auth?.method !== 'password') return false;
+  try {
+    return await apiHasSavedPassword(resource.id);
+  } catch {
+    return false;
+  }
+}
 
 async function loadCapabilities() {
   state.localShellSupported = await apiSupportsLocalShell();
@@ -777,26 +768,7 @@ async function refreshHosts() {
   renderSelection();
 }
 
-async function loadKeys() {
-  const inventory = await apiGetSSHKeyInventory();
-  state.keys = inventory.keys ?? [];
-  state.keySources = inventory.sources ?? [];
-  const data = keysPanelData();
-  state.selectedKeyValue = data.selectedValue;
-  sshKeysPanel.update(data);
-  await renderSelectedKey();
-}
 
-async function loadKeySettings() {
-  state.keySettings = await apiGetSSHKeySettings();
-  renderKeysPanel();
-}
-
-async function loadWebAppBrowserSettings() {
-  const [browsers, settings] = await Promise.all([apiListWebAppBrowsers(), apiGetWebAppBrowserSettings()]);
-  state.webAppBrowsers = browsers ?? [];
-  state.webAppBrowserSettings = settings ?? { preferredBrowserId: '', customBrowserPath: '' };
-}
 
 async function loadTunnels() {
   const tunnels = await apiListSSHTunnels();
@@ -826,355 +798,11 @@ function closeAddResourceMenu() {
   document.querySelector('#open-add-menu').setAttribute('aria-expanded', 'false');
 }
 
-async function openWebAppPanel(webApp = null) {
-  try {
-    await loadWebAppBrowserSettings();
-  } catch (error) {
-    writeNotice(`Could not detect Web App browsers: ${errorDetail(error)}`, 'error');
-    return;
-  }
-  if (!webApp && state.webAppBrowsers.length === 0 && !state.webAppBrowserSettings.customBrowserPath) {
-    showAppModal({
-      kicker: 'Web App Browser',
-      title: 'A supported browser is required',
-      message: 'Install Firefox, Chrome, Chromium, or Microsoft Edge before adding a Web App.',
-      primaryLabel: 'Firefox',
-      primaryAction: () => menuActions.openURL('https://www.mozilla.org/firefox/new/'),
-      secondaryLabel: 'Chrome',
-      secondaryAction: () => menuActions.openURL('https://www.google.com/chrome/'),
-    });
-    return;
-  }
-
-  webAppPanel.open(webAppPanelData({
-    webApp,
-    hosts: state.hosts,
-    catalog: resourceTagCatalog(),
-  }));
-}
-
-function closeWebAppPanel() {
-  webAppPanel.close();
-  restoreTerminalFocusAfterOverlay();
-}
-
-async function submitConnect({ resourceId, input, reconnectId }) {
-  const selected = findResource(resourceId)?.resource;
-  if (!selected) return;
-  if (isLocalResource(selected)) {
-    await quickConnect(selected);
-    closeConnectPanel();
-    return;
-  }
-  await withBusy(async () => {
-    const target = `${selected.user}@${selected.ip || selected.hostname}:${selected.port}`;
-    connectPanel.setStatus('', '');
-    writeNotice(`Connecting to ${target} ...`);
-    try {
-      const sessionID = await startSSHSessionWithHostKeyPrompt({
-        ...input,
-        resourceId: selected.id,
-      }, selected, 'Trust and connect');
-      await attachStartedSession(sessionID, selected, 'ssh', reconnectId);
-      closeConnectPanel();
-      await refreshHosts();
-      scheduleTerminalFit();
-    } catch (error) {
-      const message = connectErrorMessage(error, selected);
-      connectPanel.setStatus(message, 'error');
-      writeNotice(message);
-      if (isAuthError(error)) connectPanel.focusAuth();
-    }
-  });
-}
-
-async function submitTunnel({ resourceId, input }) {
-  const selected = findResource(resourceId)?.resource;
-  if (!selected) return;
-  if (isLocalResource(selected)) return;
-
-  const active = tunnelForResource(selected.id);
-  if (active) {
-    writeNotice(`Tunnel already active on ${active.localAddress}.`);
-    renderTunnelStatus();
-    return;
-  }
-  await withBusy(async () => {
-    try {
-      const tunnel = await startSSHTunnelWithHostKeyPrompt(input, selected);
-      state.tunnels.set(tunnel.tunnelId, tunnel);
-      saveTunnelPreference(localStorage, selected.id, input);
-      tunnelPanel.markPasswordSaved(input.savePassword === true);
-      await refreshHosts();
-      renderHosts(searchInput.value);
-      renderTunnelStatus();
-      writeNotice(`${tunnelLabel(tunnel.type)} active on ${tunnel.localAddress}.`);
-    } catch (error) {
-      writeNotice(connectErrorMessage(error, selected));
-    }
-  });
-}
 
 
-async function openSelectedWebApp() {
-  const selected = findResource(state.selectedId);
-  if (selected?.type !== 'webapp') return;
-  await launchWebApp(selected.resource);
-}
-
-async function toggleSelectedWebAppTunnel() {
-  const selected = findResource(state.selectedId);
-  if (selected?.type !== 'webapp') return;
-  const runtime = state.webAppRuntimes.get(selected.resource.id);
-  if (!runtime?.tunnel) return;
-
-  await withBusy(async () => {
-    const updated = runtime.tunnelActive
-      ? await apiStopWebAppTunnel(selected.resource.id)
-      : await apiStartWebAppTunnel(selected.resource.id);
-    state.webAppRuntimes.set(selected.resource.id, updated);
-    writeNotice(`${updated.tunnelActive ? 'Started' : 'Stopped'} Web App tunnel on 127.0.0.1:${updated.socksPort}.`);
-    renderHosts(searchInput.value);
-    renderSelection();
-  });
-}
-
-async function launchWebApp(webApp, auth = null, { promptAuth = true } = {}) {
-  const gateway = webApp.connectionMode === 'tunnel'
-    ? findResource(webApp.gatewayResourceId)?.resource
-    : null;
-  const input = {
-    webAppId: webApp.id,
-    ...(gateway ? auth ?? authInputFromPreference(gateway) : {}),
-    trustHostKey: gateway ? auth?.trustHostKey ?? trustHostKeyFromPreference(gateway) : false,
-  };
-  return await withBusy(async () => {
-    try {
-      const runtime = await launchWebAppWithHostKeyPrompt(input, gateway);
-      state.webAppRuntimes.set(webApp.id, runtime);
-      promoteWebAppTab(webApp);
-      writeNotice(`Opened ${webApp.name} in ${runtime.browser}.`);
-      renderHosts(searchInput.value);
-      renderTabs();
-      renderSelection();
-      return true;
-    } catch (error) {
-      const detail = errorDetail(error);
-      if (/supported browser|selected browser|browser.*not installed/i.test(detail)) {
-        showAppModal({
-          kicker: 'Web App Browser',
-          title: 'A supported browser is required',
-          message: detail,
-          primaryLabel: 'Firefox',
-          primaryAction: () => menuActions.openURL('https://www.mozilla.org/firefox/new/'),
-          secondaryLabel: 'Chrome',
-          secondaryAction: () => menuActions.openURL('https://www.google.com/chrome/'),
-        });
-        return false;
-      }
-      if (gateway && isAuthError(error)) {
-        const message = connectErrorMessage(error, gateway);
-        if (promptAuth) await openWebAppAuthPanel(webApp, gateway, message);
-        else {
-          webAppAuthPanel.setStatus(message, 'error');
-          webAppAuthPanel.focusAuth();
-        }
-        return false;
-      }
-      if (gateway && !promptAuth) {
-        webAppAuthPanel.setStatus(connectErrorMessage(error, gateway), 'error');
-        return false;
-      }
-      writeNotice(gateway ? connectErrorMessage(error, gateway) : `Could not open ${webApp.name}: ${detail}`, 'error');
-      return false;
-    }
-  });
-}
 
 
-async function openWebAppAuthPanel(webApp, gateway, message = '') {
-  await loadKeys();
-  let hasSavedPassword = false;
-  if (gateway.auth?.method === 'password') {
-    try {
-      hasSavedPassword = await apiHasSavedPassword(gateway.id);
-    } catch {
-      // The keyring error is reported if the user explicitly requests password storage.
-    }
-  }
-  webAppAuthPanel.open(webAppAuthPanelData({
-    webApp,
-    gateway,
-    keys: state.keys,
-    hasSavedPassword,
-    message,
-  }));
-}
 
-async function submitWebAppAuth({ webAppId, gatewayId, auth }) {
-  const webApp = findResource(webAppId)?.resource;
-  const gateway = findResource(gatewayId)?.resource;
-  if (!webApp || !gateway) return;
-  webAppAuthPanel.setStatus('', '');
-  try {
-    const opened = await launchWebApp(webApp, auth, { promptAuth: false });
-    if (opened) closeWebAppAuthPanel();
-  } catch (error) {
-    const message = connectErrorMessage(error, gateway);
-    webAppAuthPanel.setStatus(message, 'error');
-    if (isAuthError(error)) webAppAuthPanel.focusAuth();
-  }
-}
-
-function closeWebAppAuthPanel() {
-  webAppAuthPanel.close();
-  restoreTerminalFocusAfterOverlay();
-}
-
-async function submitGenerateKey(input) {
-  await withBusy(async () => {
-    const key = await apiGenerateSSHKey(input);
-    state.selectedKeyValue = keyChoiceValue({ ...key, source: 'bashes' });
-    await loadKeys();
-    sshKeysPanel.resetAddForms();
-    sshKeysPanel.show('main');
-    showKeyActionStatus(`Generated ${key.name}. The new key is selected.`, 'success');
-    sshKeysPanel.highlight(state.selectedKeyValue);
-  });
-}
-
-async function submitImportKeyPair(input) {
-  setKeyImportStatus('Validating and importing key pair ...', 'pending');
-  await withBusy(async () => {
-    try {
-      const key = await apiImportSSHKeyPair(input);
-      state.selectedKeyValue = keyChoiceValue(key);
-      await loadKeys();
-      sshKeysPanel.resetAddForms();
-      sshKeysPanel.show('main');
-      showKeyActionStatus(`Imported ${key.name}. The new key is selected.`, 'success');
-      sshKeysPanel.highlight(state.selectedKeyValue);
-    } catch (error) {
-      const message = `Could not import SSH key pair: ${error?.message ?? error}`;
-      setKeyImportStatus(message, 'error');
-      writeNotice(message);
-    }
-  });
-}
-
-async function submitKeyDirectory(directory) {
-  await withBusy(async () => {
-    try {
-      state.keySettings = await apiSaveSSHKeySettings({ customDirectory: directory });
-      await loadKeys();
-      const customCount = state.keys.filter((key) => keySource(key) === 'custom').length;
-      if (state.keySettings.customDirectory && customCount === 0) {
-        setKeyDirectoryStatus('Saved, but no SSH keys were found in that directory.', 'pending');
-      } else if (state.keySettings.customDirectory) {
-        setKeyDirectoryStatus(`Saved. Found ${customCount} custom key${customCount === 1 ? '' : 's'}.`, 'success');
-      } else {
-        setKeyDirectoryStatus('Custom keys directory cleared.', 'success');
-      }
-    } catch (error) {
-      const message = `Could not save custom keys directory: ${error?.message ?? error}`;
-      setKeyDirectoryStatus(message, 'error');
-      writeNotice(message);
-      sshKeysPanel.focus('directory');
-    }
-  });
-}
-
-async function submitInstallKey(input) {
-  const selected = findResource(state.selectedId)?.resource;
-  const selectedKey = keyChoice(state.keys, input.selectedValue);
-  if (!selected || isLocalResource(selected)) {
-    setKeyInstallStatus('Select a host or subsystem before installing a key.', 'error');
-    writeNotice('Select a host or subsystem before installing a key.');
-    return;
-  }
-  if (!selectedKey) {
-    setKeyInstallStatus('Select or generate an SSH key before installing it.', 'error');
-    writeNotice('Select or generate an SSH key before installing it.');
-    return;
-  }
-
-  const keyLabel = keyChoiceLabel(selectedKey);
-  setKeyInstallStatus(`Installing key ${keyLabel} on ${selected.hostname} ...`, 'pending');
-  await withBusy(async () => {
-    try {
-      await installSSHKeyWithHostKeyPrompt({
-        resourceId: selected.id,
-        ...installInputForKey(selectedKey),
-        password: input.password,
-        trustHostKey: input.trustHostKey,
-      }, selected);
-      sshKeysPanel.resetInstall(trustHostKeyFromPreference(selected));
-      await refreshHosts();
-      setKeyInstallStatus(`Installed key ${keyLabel} on ${selected.hostname}.`, 'success');
-      writeNotice(`Installed key ${keyLabel} on ${selected.hostname}.`);
-    } catch (error) {
-      const message = keyInstallErrorMessage(error, selected);
-      setKeyInstallStatus(message, 'error');
-      writeNotice(message);
-      sshKeysPanel.focus('install-password');
-    }
-  });
-}
-
-async function deleteSelectedResource() {
-  const selected = findResource(state.selectedId);
-  if (!selected) return;
-  if (isLocalResource(selected.resource)) return;
-  if (!(await confirmDeleteResource(selected))) return;
-
-  await withBusy(async () => {
-    if (selected.type === 'webapp') {
-      const tab = webAppTabForResource(selected.resource.id);
-      if (tab) removeSessionFromUI(tab.id);
-      await apiDeleteWebApp(selected.resource.id);
-      writeNotice(`Deleted ${selected.resource.name}.`);
-      state.selectedId = state.activeSessionId
-        ? state.sessions.get(state.activeSessionId)?.resourceId ?? null
-        : null;
-      await refreshHosts();
-      return;
-    }
-    const resourceIDs = resourceIDsForSelection(selected);
-    for (const resourceID of resourceIDs) {
-      for (const session of sessionsForResource(resourceID)) {
-        await stopSession(session.id, { confirmedDelete: true });
-      }
-      for (const tunnel of tunnelsForResource(resourceID)) {
-        await stopTunnel(tunnel.tunnelId);
-      }
-    }
-    await apiDeleteResource(selected.resource.id);
-    writeNotice(`Deleted ${selected.resource.hostname}.`);
-    if (!state.activeSessionId) state.selectedId = selected.parent?.id ?? null;
-    await refreshHosts();
-  });
-}
-
-function confirmDeleteResource(selected) {
-  if (selected.type === 'webapp') {
-    return openConfirmModal({
-      kicker: 'Delete',
-      title: `Delete ${selected.resource.name}?`,
-      message: 'This action cannot be undone.',
-      confirmLabel: 'Delete',
-    });
-  }
-  const subsystemCount = nestedResourceIDs(selected.resource.subsystems ?? []).length;
-  const extra = subsystemCount > 0
-    ? `\n\nThis will also delete ${subsystemCount} subsystem${subsystemCount === 1 ? '' : 's'}.`
-    : '';
-  return openConfirmModal({
-    kicker: 'Delete',
-    title: `Delete ${selected.resource.hostname}?`,
-    message: `This action cannot be undone.${extra}`,
-    confirmLabel: 'Delete',
-  });
-}
 
 function openConfirmModal({ kicker = 'Confirm', title, message, confirmLabel = 'Confirm', danger = true }) {
   return appOverlays.confirm({ kicker, title, message, confirmLabel, danger });
@@ -1280,189 +908,6 @@ function activateSidebarResource(resourceId, type) {
   }
 }
 
-function renderTagFilters() {
-  const data = tagFilterData({
-    catalog: state.tags,
-    hosts: state.hosts,
-    webApps: state.webApps,
-    activeFilters: state.activeTagFilters,
-    mode: state.tagFilterMode,
-  });
-  state.activeTagFilters = data.activeFilters;
-  tagFilters.update(data);
-}
-
-function toggleTagPopover(anchor, resourceID) {
-  if (tagPopover?.resourceID === resourceID) {
-    closeTagPopover();
-    return;
-  }
-  void openTagPopover(anchor, resourceID);
-}
-
-async function openTagPopover(anchor, resourceID) {
-  const found = findResource(resourceID);
-  const tags = resourceTags(found?.resource);
-  if (!anchor?.isConnected || tags.length <= 3) return;
-
-  closeTagPopover();
-  const request = tagPopoverRequest;
-  const root = document.createElement('div');
-  root.className = 'tag-popover-root';
-  document.body.append(root);
-  const entry = { anchor, resourceID, root, unmount: null };
-  tagPopover = entry;
-  anchor.setAttribute('aria-expanded', 'true');
-
-  const { mountTagPopover } = await import('./tag-popover/mount.js');
-  if (request !== tagPopoverRequest || tagPopover !== entry || !anchor.isConnected) {
-    root.remove();
-    return;
-  }
-  entry.unmount = mountTagPopover(root, {
-    anchor,
-    resourceId: resourceID,
-    tags,
-    oncancel: () => closeTagPopover(),
-    onDragStart: () => sidebarSorting.beginTagSorting('assigned'),
-    onDragEnd: () => sidebarSorting.finishTagSorting(),
-  });
-}
-
-function closeTagPopover() {
-  tagPopoverRequest += 1;
-  if (!tagPopover) return;
-  const { anchor, root, unmount } = tagPopover;
-  tagPopover = null;
-  if (anchor?.isConnected) anchor.setAttribute('aria-expanded', 'false');
-  unmount?.();
-  root.remove();
-}
-
-function restoreTagPopover(resourceID) {
-  const anchor = [...document.querySelectorAll('.resource-tag.overflow')]
-    .find((element) => element.dataset.resourceId === resourceID);
-  if (anchor) void openTagPopover(anchor, resourceID);
-}
-
-async function updateResourceTagAssignment(resourceID, tagName, assigned) {
-  const found = findResource(resourceID);
-  const normalizedName = String(tagName ?? '').trim();
-  if (!found || isLocalResource(found.resource) || !normalizedName) return;
-
-  const currentTags = resourceTags(found.resource).map((tag) => tag.name);
-  const key = canonicalTag(normalizedName);
-  const alreadyAssigned = currentTags.some((tag) => canonicalTag(tag) === key);
-  if (assigned === alreadyAssigned) return;
-  const restorePopover = tagPopover?.resourceID === resourceID;
-
-  const nextTags = assigned
-    ? [...currentTags, normalizedName]
-    : currentTags.filter((tag) => canonicalTag(tag) !== key);
-  await withBusy(async () => {
-    await apiSetResourceTags(resourceID, nextTags);
-    await refreshHosts();
-    if (restorePopover) restoreTagPopover(resourceID);
-    writeNotice(`${assigned ? 'Added' : 'Removed'} tag ${normalizedName} ${assigned ? 'to' : 'from'} ${resourceName(found.resource)}.`);
-  });
-}
-
-function toggleTagFilter(tag) {
-  tag = canonicalTag(tag);
-  state.activeTagFilters = state.activeTagFilters.includes(tag)
-    ? state.activeTagFilters.filter((active) => active !== tag)
-    : [...state.activeTagFilters, tag];
-  renderHosts(searchInput.value);
-  renderSelection();
-}
-
-function clearTagFilters() {
-  state.activeTagFilters = [];
-  renderHosts(searchInput.value);
-  renderSelection();
-}
-
-function setTagFilterMode(mode) {
-  state.tagFilterMode = mode === 'all' ? 'all' : 'any';
-  renderHosts(searchInput.value);
-  renderSelection();
-}
-
-function openTagPanel() {
-  tagPanel.open(tagPanelData());
-}
-
-function closeTagPanel() {
-  tagPanel.close();
-  restoreTerminalFocusAfterOverlay();
-}
-
-function renderTagPanel() {
-  tagPanel.update(tagPanelData());
-}
-
-function tagPanelData() {
-  return createTagPanelData({
-    catalog: state.tags,
-    hosts: state.hosts,
-    webApps: state.webApps,
-    activeFilters: state.activeTagFilters,
-    busy: state.busy,
-  });
-}
-
-async function createManagedTag(name) {
-  let created = false;
-  await withBusy(async () => {
-    await apiCreateTag(name);
-    created = true;
-    await refreshHosts();
-    renderTagPanel();
-  });
-  return created;
-}
-
-async function renameManagedTag(tag, newName) {
-  let renamed = false;
-  await withBusy(async () => {
-    await apiRenameTag(tag.name, newName);
-    const replacement = canonicalTag(newName);
-    state.activeTagFilters = state.activeTagFilters.map((active) => active === tag.key ? replacement : active);
-    renamed = true;
-    await refreshHosts();
-    renderTagPanel();
-  });
-  return renamed;
-}
-
-async function deleteManagedTag(tag) {
-  const accepted = await openConfirmModal({
-    kicker: 'Tags',
-    title: `Delete ${tag.name}?`,
-    message: tag.count > 0
-      ? `This tag will be removed from ${tag.count} system${tag.count === 1 ? '' : 's'}.`
-      : 'This tag is not assigned to any system.',
-    confirmLabel: 'Delete',
-  });
-  if (!accepted) return;
-
-  await withBusy(async () => {
-    await apiDeleteTag(tag.name);
-    state.activeTagFilters = state.activeTagFilters.filter((active) => active !== tag.key);
-    await refreshHosts();
-    renderTagPanel();
-  });
-}
-
-function toggleTagPanelTag(tag) {
-  toggleTagFilter(tag.key);
-  renderTagPanel();
-}
-
-function clearTagPanelSelection() {
-  clearTagFilters();
-  renderTagPanel();
-}
 
 async function persistHostOrder(order) {
   const previousOrder = state.topLevelOrder;
@@ -1600,87 +1045,7 @@ function closeResourcePanel() {
   restoreTerminalFocusAfterOverlay();
 }
 
-async function openConnectPanel(statusMessage = '', statusKind = '', reconnectId = '') {
-  const selected = findResource(state.selectedId)?.resource;
-  if (!selected) return;
-  if (isLocalResource(selected)) {
-    await quickConnect(selected);
-    return;
-  }
 
-  await loadKeys();
-  let hasSavedPassword = false;
-  if (selected.auth?.method === 'password') {
-    try {
-      hasSavedPassword = await apiHasSavedPassword(selected.id);
-    } catch {
-      // The keyring error is reported if the user explicitly requests password storage.
-    }
-  }
-  const realSessionCount = realSessionsForResource(selected.id).length;
-  if (reconnectId && state.activeSessionId !== reconnectId) return;
-  connectPanel.open({ reconnectId, ...connectPanelData({
-    resource: selected,
-    keys: state.keys,
-    sessionCount: realSessionCount,
-    hasSavedPassword,
-    statusMessage,
-    statusKind,
-    forcePassword: statusKind === 'error'
-      && isAuthMessage(statusMessage)
-      && (!selected.auth?.method || selected.auth.method === 'password'),
-  }) });
-}
-
-function closeConnectPanel() {
-  connectPanel.close();
-  restoreTerminalFocusAfterOverlay();
-}
-
-async function openTunnelPanel() {
-  const selected = findResource(state.selectedId)?.resource;
-  if (!selected) return;
-  if (isLocalResource(selected)) return;
-
-  await loadKeys();
-  await loadTunnels();
-  const preference = loadTunnelPreference(localStorage, selected.id);
-  let hasSavedPassword = false;
-  if (selected.auth?.method === 'password') {
-    try {
-      hasSavedPassword = await apiHasSavedPassword(selected.id);
-    } catch {
-      // The keyring error is reported if the user explicitly requests password storage.
-    }
-  }
-  tunnelPanel.open(tunnelPanelData({
-    resource: selected,
-    keys: state.keys,
-    preference,
-    hasSavedPassword,
-    tunnel: tunnelForResource(selected.id),
-  }));
-}
-
-function closeTunnelPanel() {
-  tunnelPanel.close();
-  restoreTerminalFocusAfterOverlay();
-}
-
-async function openKeysPanel({ allowInstall = true } = {}) {
-  state.keyInstallEnabled = allowInstall;
-
-  await loadKeySettings();
-  await loadKeys();
-  sshKeysPanel.open(keysPanelData());
-  await renderSelectedKey();
-}
-
-function closeKeysPanel() {
-  sshKeysPanel.close();
-  state.keyInstallEnabled = true;
-  restoreTerminalFocusAfterOverlay();
-}
 
 async function openFileTransferModal() {
   if (!FILE_TRANSFER_ENABLED) return;
@@ -1807,53 +1172,6 @@ function renderWorkbench(selected) {
   }));
 }
 
-function keysPanelData() {
-  const selected = findResource(state.selectedId)?.resource;
-  const installTarget = selected && !isLocalResource(selected) && !isWebAppResource(selected) ? selected : null;
-  return sshKeysPanelData({
-    keys: state.keys,
-    sources: state.keySources,
-    settings: state.keySettings,
-    selectedValue: state.selectedKeyValue,
-    installTarget,
-    installEnabled: state.keyInstallEnabled,
-  });
-}
-
-function renderKeysPanel() {
-  const data = keysPanelData();
-  state.selectedKeyValue = data.selectedValue;
-  sshKeysPanel.update(data);
-}
-
-async function selectSSHKey(value) {
-  state.selectedKeyValue = value;
-  renderKeysPanel();
-  await renderSelectedKey();
-}
-
-async function browseKeyDirectory() {
-  try {
-    const directory = await apiChooseSSHKeyDirectory();
-    if (directory) sshKeysPanel.setDirectory(directory);
-  } catch (error) {
-    const message = `Could not choose SSH keys directory: ${error?.message ?? error}`;
-    setKeyDirectoryStatus(message, 'error');
-    writeNotice(message);
-  }
-}
-
-async function rescanKeySources(announce = true) {
-  if (announce) setKeyDirectoryStatus('Scanning key sources ...', 'pending');
-  try {
-    await loadKeys();
-    if (announce) setKeyDirectoryStatus('Key sources rescanned.', 'success');
-  } catch (error) {
-    const message = `Could not rescan key sources: ${error?.message ?? error}`;
-    setKeyDirectoryStatus(message, 'error');
-    writeNotice(message);
-  }
-}
 
 function authInputFromPreference(resource) {
   const auth = resource?.auth;
@@ -1868,128 +1186,7 @@ function authInputFromPreference(resource) {
   return {};
 }
 
-function trustHostKeyFromPreference(resource) {
-	return false;
-}
 
-async function renderSelectedKey() {
-  sshKeysPanel.hidePrivate();
-  setKeyViewStatus('', '');
-  const selectedKey = keyChoice(state.keys, state.selectedKeyValue);
-  if (!selectedKey) {
-    sshKeysPanel.setPublicKey('');
-    return;
-  }
-  try {
-    const publicKey = keySource(selectedKey) !== 'bashes'
-      ? await apiReadSSHPublicKeyPath(selectedKey.publicKey || selectedKey.privateKey)
-      : await apiReadSSHPublicKey(selectedKey.name);
-    sshKeysPanel.setPublicKey(publicKey);
-  } catch (error) {
-    sshKeysPanel.setPublicKey('');
-    const message = `Could not read SSH key ${keyChoiceLabel(selectedKey)}: ${error?.message ?? error}`;
-    setKeyViewStatus(message, 'error');
-    writeNotice(message);
-  }
-}
-
-async function showSelectedPrivateKey(value) {
-  const selectedKey = keyChoice(state.keys, value);
-  if (!selectedKey) {
-    setKeyViewStatus('Select an SSH key first.', 'error');
-    return;
-  }
-
-  setKeyViewStatus('Reading private key ...', 'pending');
-  try {
-    const privateKey = keySource(selectedKey) === 'bashes'
-      ? await apiReadSSHPrivateKey(selectedKey.name)
-      : await apiReadSSHPrivateKeyPath(selectedKey.privateKey);
-    sshKeysPanel.setPrivateKey(privateKey);
-    setKeyViewStatus('', '');
-  } catch (error) {
-    sshKeysPanel.hidePrivate();
-    const message = `Could not read private key ${keyChoiceLabel(selectedKey)}: ${error?.message ?? error}`;
-    setKeyViewStatus(message, 'error');
-    writeNotice(message);
-  }
-}
-
-async function copySelectedPublicKey(publicKey) {
-  const value = String(publicKey ?? '').trim();
-  if (!value) {
-    setKeyViewStatus('No public key is available to copy.', 'error');
-    return;
-  }
-  try {
-    await writeClipboard(value);
-    setKeyViewStatus('Public key copied.', 'success');
-  } catch (error) {
-    const message = `Could not copy public key: ${error?.message ?? error}`;
-    setKeyViewStatus(message, 'error');
-    writeNotice(message);
-  }
-}
-
-function resourcesUsingManagedKey(name) {
-  const resources = [];
-  const visit = (resource) => {
-    if (resource?.auth?.method === 'key' && resource.auth.keyName === name) {
-      resources.push(resource.hostname);
-    }
-    for (const child of resource?.subsystems ?? []) visit(child);
-  };
-  for (const host of state.hosts) visit(host);
-  return resources;
-}
-
-async function deleteSelectedManagedKey(value) {
-  const selectedKey = keyChoice(state.keys, value);
-  if (!selectedKey || keySource(selectedKey) !== 'bashes') return;
-  const usages = resourcesUsingManagedKey(selectedKey.name);
-  const usageMessage = usages.length > 0
-    ? `\n\nUsed by: ${usages.join(', ')}. Update those connections after deletion.`
-    : '';
-  const confirmed = await openConfirmModal({
-    kicker: 'SSH Keys',
-    title: `Delete ${selectedKey.name}?`,
-    message: `The local public and private key files will be removed. Keys already installed on remote systems are not removed.${usageMessage}`,
-    confirmLabel: 'Delete key',
-  });
-  if (!confirmed) return;
-
-  await withBusy(async () => {
-    try {
-      await apiDeleteSSHKey(selectedKey.name);
-      await loadKeys();
-      showKeyActionStatus(`Deleted ${selectedKey.name}.`, 'success');
-    } catch (error) {
-      const message = `Could not delete SSH key: ${error?.message ?? error}`;
-      setKeyViewStatus(message, 'error');
-      writeNotice(message);
-    }
-  });
-}
-
-function showKeyActionStatus(message, kind) {
-  sshKeysPanel.setStatus('action', message, kind);
-}
-
-function setKeyDirectoryStatus(message, kind) {
-  sshKeysPanel.setStatus('directory', message, kind);
-}
-
-function setKeyImportStatus(message, kind) {
-  sshKeysPanel.setStatus('import', message, kind);
-}
-
-function setKeyViewStatus(message, kind) {
-  sshKeysPanel.setStatus('view', message, kind);
-}
-
-function setKeyInstallStatus(message, kind) {
-  sshKeysPanel.setStatus('install', message, kind);
-}
 
 
 
@@ -2059,18 +1256,7 @@ function focusActiveTerminal() {
 }
 
 function restoreTerminalFocusAfterOverlay() {
-  window.setTimeout(() => {
-    requestAnimationFrame(() => {
-      if (hasOpenBlockingOverlay()) return;
-      focusActiveTerminal();
-    });
-  }, 0);
-}
-
-function hasOpenBlockingOverlay() {
-  return Boolean(document.querySelector(
-    '.slide-panel:not([hidden]), .confirm-modal:not([hidden]), .app-modal:not([hidden]), .file-transfer-modal:not([hidden])',
-  ));
+  restoreAfterOverlay(focusActiveTerminal);
 }
 
 function scheduleTerminalFit() {
