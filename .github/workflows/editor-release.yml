@@ -33,11 +33,11 @@ jobs:
       - shell: bash
         run: |
           bash scripts/package-editor.sh ${{ matrix.os }} ${{ matrix.arch }} ${{ matrix.gtk == '4.1' && 'webkit2_41' || '' }}
-          for file in dist/editor-*.tar.gz; do mv "$file" "dist/api$(node -p "require('./plugins/editor/manifest.json').apiVersion")-$(basename "$file")"; done
+          for file in dist/plugin-editor-*.tar.gz; do mv "$file" "dist/plugin-api$(node -p "require('./plugins/editor/manifest.json').apiVersion")-$(basename "$file" | sed 's/^plugin-//')"; done
       - uses: actions/upload-artifact@v6
         with:
-          name: package-${{ matrix.runner }}-${{ matrix.arch }}
-          path: dist/api*-editor-*.tar.gz
+          name: plugin-editor-${{ matrix.runner }}-${{ matrix.arch }}
+          path: dist/plugin-api*-editor-*.tar.gz
           if-no-files-found: error
   publish:
     needs: package
@@ -46,7 +46,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
-        with: {pattern: 'package-*', path: packages, merge-multiple: true}
+        with: {pattern: 'plugin-editor-*', path: packages, merge-multiple: true}
       - name: Publish independently of Bashes
         env:
           GH_TOKEN: ${{ github.token }}

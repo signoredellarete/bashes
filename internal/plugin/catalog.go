@@ -68,9 +68,9 @@ func jsonPage(ctx context.Context, url string, v any) error {
 func assetNames() (artifact, archive string) {
 	p := runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "darwin" {
-		return "editor-macos-universal", "editor-darwin-universal.tar.gz"
+		return "plugin-editor-macos-universal", "plugin-editor-darwin-universal.tar.gz"
 	}
-	artifact = "editor-" + p
+	artifact = "plugin-editor-" + p
 	archive = artifact
 	if runtime.GOOS == "linux" {
 		if runtime.GOARCH == "amd64" {
@@ -164,7 +164,7 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 			if !ok || r.Draft || r.Prerelease || !newer(v, offer.Version) {
 				continue
 			}
-			name := fmt.Sprintf("api%d-%s", HostAPIVersion, archive)
+			name := fmt.Sprintf("plugin-api%d-%s", HostAPIVersion, strings.TrimPrefix(archive, "plugin-"))
 			for _, a := range r.Assets {
 				if a.Name == name && validDigest(a.Digest) {
 					offer.Version = v

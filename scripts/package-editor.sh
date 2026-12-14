@@ -15,10 +15,11 @@ ldflags="-s -w"
 if [[ $platform == windows ]]; then name=editor.exe; ldflags+=" -H windowsgui"; fi
 build() { GOOS="$platform" GOARCH="$1" go build -tags "production,desktop,editorwindow${extra:+,$extra}" -ldflags "$ldflags" -o "$2" ./plugins/editor/cmd/editor; }
 if [[ $arch == universal ]]; then
+  export CGO_LDFLAGS="${CGO_LDFLAGS:-} -framework UniformTypeIdentifiers"
   for cpu in amd64 arm64; do CGO_ENABLED=1 build "$cpu" "dist/editor-$cpu"; done
   lipo -create dist/editor-amd64 dist/editor-arm64 -output "$root/$name"
   codesign --force --sign - "$root/$name"
 else
   build "$arch" "$root/$name"
 fi
-tar -czf "dist/editor-$platform-$arch${extra:+-$extra}.tar.gz" -C dist/editor-stage org.bashes.editor
+tar -czf "dist/plugin-editor-$platform-$arch${extra:+-$extra}.tar.gz" -C dist/editor-stage org.bashes.editor

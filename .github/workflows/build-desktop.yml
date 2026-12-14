@@ -161,8 +161,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/feature/v2-modular-architecture'
         with:
-          name: editor-linux-amd64-${{ matrix.variant }}
-          path: dist/editor-*.tar.gz
+          name: plugin-editor-linux-amd64-${{ matrix.variant }}
+          path: dist/plugin-editor-*.tar.gz
           if-no-files-found: error
 
       - name: Upload Linux binary
@@ -262,8 +262,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/feature/v2-modular-architecture'
         with:
-          name: editor-macos-universal
-          path: dist/editor-*.tar.gz
+          name: plugin-editor-macos-universal
+          path: dist/plugin-editor-*.tar.gz
           if-no-files-found: error
 
       - name: Locate macOS app
@@ -414,8 +414,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/feature/v2-modular-architecture'
         with:
-          name: editor-windows-${{ matrix.arch }}
-          path: dist/editor-*.tar.gz
+          name: plugin-editor-windows-${{ matrix.arch }}
+          path: dist/plugin-editor-*.tar.gz
           if-no-files-found: error
 
       - name: Sign Windows app
@@ -520,8 +520,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: github.ref == 'refs/heads/feature/v2-modular-architecture'
         with:
-          name: editor-linux-arm64
-          path: dist/editor-*.tar.gz
+          name: plugin-editor-linux-arm64
+          path: dist/plugin-editor-*.tar.gz
           if-no-files-found: error
 
       - name: Package Linux ARM64 binary
