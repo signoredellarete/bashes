@@ -483,6 +483,8 @@ without affecting SSH sessions or persisted data.
 
 ### Phase 6: First optional plugin
 
+Follow the [plugin development and release rules](PLUGIN_DEVELOPMENT.md).
+
 - [ ] After core stabilization, confirm the editor scope against
   [REMOTE_EDITING.md](REMOTE_EDITING.md), including save conflicts and recovery.
 - [ ] Package the chosen plugin separately; keep optional binaries out of core.

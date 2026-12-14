@@ -3,6 +3,10 @@
 This document defines the reliability contract for editing remote files in a
 local application. It deliberately separates the design from implementation.
 
+For the optional integrated Editor, use the [plugin guide](PLUGIN_DEVELOPMENT.md)
+for the window, SFTP session and UI. The external application and file watcher
+described below are not requirements for that plugin.
+
 ## Scope
 
 - Only regular remote files are editable. Folders, symbolic links, devices,

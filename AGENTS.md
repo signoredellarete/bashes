@@ -2,6 +2,9 @@
 
 Queste istruzioni valgono per tutto il repository.
 
+Prima di qualsiasi lavoro sui plugin (core, manager, singolo plugin, test o
+packaging), consultare [le direttive plugin](docs/v2/PLUGIN_DEVELOPMENT.md).
+
 ## Obiettivo del refactor
 
 - Rifattorizzare Bashes come applicazione desktop cross-platform basata su Wails.
