@@ -1,0 +1,56 @@
+package editor
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/pkg/sftp"
+)
+
+func TestSFTPSaveAndConflict(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "config")
+	if err := os.WriteFile(name, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	host, peer := net.Pipe()
+	server, err := sftp.NewServer(peer, sftp.WithServerWorkingDirectory(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); defer peer.Close(); _ = server.Serve() }()
+	defer func() { host.Close(); <-done }()
+	client, err := sftp.NewClientPipe(host, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	r := SFTPRemote{client}
+	ctx := context.Background()
+	doc, err := Open(ctx, r, "config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.Save(ctx, r, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("third"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.Save(ctx, r, "fourth"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("save: %v", err)
+	}
+	data, err := os.ReadFile(name)
+	if err != nil || string(data) != "third" {
+		t.Fatalf("remote = %q, %v", data, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("staging leftovers: %v, %v", entries, err)
+	}
+}

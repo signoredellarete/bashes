@@ -48,7 +48,7 @@ Status on 2026-12-14 for branch `feature/v2-modular-architecture`:
 | 3 - Frontend modularization | Complete | Feature workflows are extracted. Native preview `8165e4d` passed the final desktop checks on macOS, Linux and Windows. |
 | 4 - Transfer reliability | Complete | Conflicts, rollback, bounded traversal, structured errors, retry and ETA have deterministic contracts and tests. |
 | 5 - Plugin foundation | Complete | Discovery, compatibility, explicit enablement, permissions, protocol supervision and the dedicated Plugins menu have tested contracts. |
-| 6 - First optional plugin | Deferred | Remote text editing is the leading candidate, after core stabilization. |
+| 6 - First optional plugin | In progress | Editor document and SFTP save primitives exist; desktop invocation, editor UI and distribution are pending. |
 | 7 - Framework and release decision | Not started | Deferred until v1 feature parity is preserved by the modular core. |
 
 - baseline Go, race, vet, frontend test and production frontend build checks pass;
@@ -485,8 +485,11 @@ without affecting SSH sessions or persisted data.
 
 Follow the [plugin development and release rules](PLUGIN_DEVELOPMENT.md).
 
-- [ ] After core stabilization, confirm the editor scope against
+- [x] After core stabilization, confirm the editor scope against
   [REMOTE_EDITING.md](REMOTE_EDITING.md), including save conflicts and recovery.
+- [x] Test bounded UTF-8 reads, revision checks and staged SFTP writes independently of Files.
+- [ ] Wire the tab-scoped host bridge, separate Monaco window, remote tree,
+  conflict UI, dirty-buffer recovery and toolbar indicator.
 - [ ] Package the chosen plugin separately; keep optional binaries out of core.
 - [ ] Verify installation, updates, cleanup and diagnostics on supported platforms.
 
