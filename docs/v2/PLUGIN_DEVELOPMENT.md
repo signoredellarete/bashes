@@ -57,6 +57,10 @@ builds trust GitHub Actions provenance, not this stable publishing key.
 
 ## Plugins > Manage Plugins
 
+- Update notifications belong to the invoked plugin. Check on open and on
+  explicit recall from the toolbar, not on application startup or a timer.
+  Fail quietly offline, and leave installation to Manage Plugins.
+
 - Offer **Install** and **Update**. Discover releases by the official plugin's
   tag prefix, never by the repository-wide latest release. Compare semantic
   versions and offer the newest compatible stable package for this platform.

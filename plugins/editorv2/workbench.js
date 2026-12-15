@@ -17,6 +17,7 @@ import '@codingame/monaco-vscode-theme-defaults-default-extension';
 import files, { registerCustomProvider, FileType, FileSystemProviderError, FileSystemProviderErrorCode, FileSystemProviderCapabilities as Caps } from '@codingame/monaco-vscode-files-service-override';
 import { URI } from '@codingame/monaco-vscode-api/vscode/vs/base/common/uri';
 import { Event } from '@codingame/monaco-vscode-api/vscode/vs/base/common/event';
+import { updateCheck } from './update-check.js';
 
 async function start(){
  const api=window.go.main.Window, folderUri=URI.from({scheme:'sftp',path:await api.Home()});
@@ -42,5 +43,10 @@ async function start(){
  new ResizeObserver(()=>layout.layout()).observe(container);
  const commands=await getService(ICommandService), notices=await getService(INotificationService);
  window.runtime.EventsOn('editor:file-command',command=>commands.executeCommand(command).catch(error=>notices.error(String(error))));
+ const check=updateCheck(()=>api.AvailableUpdate(),version=>notices.info(
+   `Remote Editor ${version} is available. To update, close Remote Editor and open Plugins > Manage Plugins in Bashes.`
+ ));
+ window.runtime.EventsOn('editor:invoked',check);
+ void check();
 }
 start().catch(e=>{document.querySelector('#workbench').textContent='Remote Editor: '+String(e)});

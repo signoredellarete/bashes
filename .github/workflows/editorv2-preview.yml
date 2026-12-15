@@ -15,7 +15,10 @@ jobs:
         with: {go-version-file: go.mod}
       - uses: actions/setup-node@v6
         with: {node-version: 24}
+      - run: node --test plugins/editorv2/update-check.test.js
       - run: bash scripts/package-editor.sh darwin universal '' editorv2
+        env:
+          PLUGIN_PREVIEW_RUN: ${{ github.run_id }}
       - uses: actions/upload-artifact@v6
         with:
           name: plugin-editorv2-macos-universal

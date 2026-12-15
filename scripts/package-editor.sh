@@ -20,6 +20,7 @@ name=editor
 version=$(node -p "require('./plugins/$slug/manifest.json').version")
 title=$(node -p "require('./plugins/$slug/manifest.json').name")
 ldflags="-s -w -X main.packageID=org.bashes.$slug -X main.packageVersion=$version -X 'main.windowTitle=$title'"
+if [[ -n ${PLUGIN_PREVIEW_RUN:-} ]]; then ldflags+=" -X main.previewRun=$PLUGIN_PREVIEW_RUN"; fi
 if [[ $platform == windows ]]; then name=editor.exe; ldflags+=" -H windowsgui"; fi
 build() { GOOS="$platform" GOARCH="$1" go build -tags "production,desktop,editorwindow${extra:+,$extra}" -ldflags "$ldflags" -o "$2" ./plugins/editor/cmd/editor; }
 if [[ $arch == universal ]]; then

@@ -47,6 +47,13 @@ type Window struct {
 var packageID = "org.bashes.editor"
 var packageVersion = "0.2.0"
 var windowTitle = "Bashes Editor"
+var previewRun string
+
+func (w *Window) AvailableUpdate() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	return plugin.UpdateFor(ctx, packageID, packageVersion, previewRun)
+}
 
 func (w *Window) RemoteStat(name string) (map[string]int64, error) {
 	f, err := w.remote.Client.Lstat(name)
@@ -301,6 +308,7 @@ func run() error {
 						rt.WindowSetAlwaysOnTop(ctx, true)
 						rt.WindowSetAlwaysOnTop(ctx, false)
 						respond(r.ID, true)
+						rt.EventsEmit(ctx, "editor:invoked")
 					}
 				}
 			}()

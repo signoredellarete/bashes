@@ -123,6 +123,27 @@ func newer(a, b string) bool {
 	return false
 }
 func Online(ctx context.Context, previewRun string) ([]Offer, error) {
+	return online(ctx, previewRun, "")
+}
+
+// UpdateFor only resolves packages for the invoking plugin, not its peers.
+func UpdateFor(ctx context.Context, id, installed, previewRun string) (string, error) {
+	if !managedID(id) {
+		return "", errors.New("invalid plugin id")
+	}
+	offers, err := online(ctx, previewRun, id)
+	if err != nil {
+		return "", err
+	}
+	for _, offer := range offers {
+		if newer(offer.Version, installed) {
+			return offer.Version, nil
+		}
+	}
+	return "", nil
+}
+
+func online(ctx context.Context, previewRun, onlyID string) ([]Offer, error) {
 	ref := "main"
 	if previewRun != "" {
 		ref = "feature/v2-modular-architecture"
@@ -144,6 +165,9 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 			return nil, errors.New("invalid plugin catalog entry")
 		}
 		seen[entry.Slug] = true
+		if onlyID != "" && onlyID != "org.bashes."+entry.Slug {
+			continue
+		}
 		run := previewRun
 		if run != "" && entry.PreviewRun != "" {
 			run = entry.PreviewRun
@@ -153,7 +177,10 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 				return nil, errors.New("invalid plugin workflow")
 			}
 			var runs struct {
-				Runs []struct{ ID int64 } `json:"workflow_runs"`
+				Runs []struct {
+					ID  int64
+					SHA string `json:"head_sha"`
+				} `json:"workflow_runs"`
 			}
 			url := api + "/actions/workflows/" + entry.Workflow + ".yml/runs?branch=feature%2Fv2-modular-architecture&event=push&status=success&per_page=1"
 			if err := jsonPage(ctx, url, &runs); err != nil {
@@ -163,6 +190,17 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 				continue
 			}
 			run = strconv.FormatInt(runs.Runs[0].ID, 10)
+			// A catalog bump may precede its successful build. Report the
+			// version actually packaged by this run, not the pending one.
+			var built struct{ ID, Version string }
+			manifestURL := "https://raw.githubusercontent.com/" + repo + "/" + runs.Runs[0].SHA + "/plugins/" + entry.Slug + "/manifest.json"
+			if err := jsonPage(ctx, manifestURL, &built); err != nil {
+				return nil, err
+			}
+			if built.ID != "org.bashes."+entry.Slug || !newer(built.Version, "") {
+				return nil, errors.New("invalid preview manifest")
+			}
+			entry.Version = built.Version
 		}
 		offers, err := entry.offers(ctx, run)
 		if err != nil {
