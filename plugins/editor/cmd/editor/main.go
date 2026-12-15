@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"runtime"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,8 @@ import (
 	"github.com/signoredellarete/bashes/internal/plugin"
 	editor "github.com/signoredellarete/bashes/plugins/editor"
 	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/menu"
+	"github.com/wailsapp/wails/v2/pkg/menu/keys"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	rt "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -47,6 +50,9 @@ var windowTitle = "Bashes Editor"
 
 func (w *Window) RemoteStat(name string) (map[string]int64, error) {
 	f, err := w.remote.Client.Lstat(name)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -75,13 +81,35 @@ func (w *Window) ReadDocument(name string) (string, error) {
 	return doc.Original(), nil
 }
 func (w *Window) WriteDocument(name, text string) error {
+	return w.WriteWorkbenchDocument(name, text, false, true)
+}
+
+func (w *Window) WriteWorkbenchDocument(name, text string, create, overwrite bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	doc := w.documents[name]
-	if doc == nil {
-		return errors.New("open the existing remote file before saving")
+	if !path.IsAbs(name) || path.Clean(name) != name {
+		return errors.New("invalid remote destination")
 	}
-	return doc.Save(context.Background(), w.remote, text)
+	doc := w.documents[name]
+	if doc != nil {
+		if !overwrite {
+			return errors.New("remote destination already exists")
+		}
+		return doc.Save(context.Background(), w.remote, text)
+	}
+	if !create {
+		return errors.New("open the remote file before saving")
+	}
+	// Never overwrite an unread destination: there is no revision to compare.
+	doc, err := w.remote.Create(name, text)
+	if err != nil {
+		return fmt.Errorf("save to a new name, or open the destination first: %w", err)
+	}
+	if w.documents == nil {
+		w.documents = make(map[string]*editor.Document)
+	}
+	w.documents[name] = doc
+	return nil
 }
 
 func (w *Window) Home() (string, error) { return w.remote.Client.Getwd() }
@@ -229,8 +257,27 @@ func run() error {
 	}
 	defer client.Close()
 	w := &Window{remote: editor.SFTPRemote{Client: client}}
-	return wails.Run(&options.App{Title: windowTitle, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
+	var appMenu *menu.Menu
+	var windowContext atomic.Pointer[context.Context]
+	if runtime.GOOS == "darwin" && packageID == "org.bashes.editorv2" {
+		appMenu = menu.NewMenu()
+		appMenu.Append(menu.AppMenu())
+		file := appMenu.AddSubmenu("File")
+		command := func(id string) func(*menu.CallbackData) {
+			return func(*menu.CallbackData) {
+				if ctx := windowContext.Load(); ctx != nil {
+					rt.EventsEmit(*ctx, "editor:file-command", id)
+				}
+			}
+		}
+		file.AddText("Save", keys.CmdOrCtrl("s"), command("workbench.action.files.save"))
+		file.AddText("Save As…", keys.Combo("s", keys.CmdOrCtrlKey, keys.ShiftKey), command("workbench.action.files.saveAs"))
+		appMenu.Append(menu.EditMenu())
+		appMenu.Append(menu.WindowMenu())
+	}
+	return wails.Run(&options.App{Title: windowTitle, Menu: appMenu, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
 		OnDomReady: func(ctx context.Context) {
+			windowContext.Store(&ctx)
 			respond(req.ID, true)
 			go func() {
 				for {

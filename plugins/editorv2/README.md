@@ -6,8 +6,12 @@ are built locally into the plugin package, not loaded from a CDN. EditorV2
 shares the native editor transport and document revision checks, not the
 running window, buffers or SFTP channel of Editor.
 
-Install both providers, open two existing text files, edit and save them in
-different tabs. Change a file in the terminal before saving to verify the
-draft is retained and the write rejected. Compare startup and memory on the
-same Mac. Creation, deletion, rename, extension installation and a native
-File menu are not part of this first experiment.
+EditorV2 is the maintained editor preview. The previous Editor is no longer
+in the online catalog; users can disable and uninstall it independently.
+Update EditorV2 in Manage Plugins after closing its windows.
+
+On macOS use the native File menu (Command-S / Shift-Command-S). Save As can
+create a new remote file; an unread existing destination is not overwritten.
+Test resizing and maximizing with a long line: horizontal scrolling belongs
+inside the editor, not on the outer window. Shell, Python, Go, JSON, YAML,
+JavaScript and PHP grammars ship with the plugin and require no network.
