@@ -20,7 +20,7 @@ import { Event } from '@codingame/monaco-vscode-api/vscode/vs/base/common/event'
 
 async function start(){
  const api=window.go.main.Window, folderUri=URI.from({scheme:'sftp',path:await api.Home()});
- const unsupported=()=>{throw Error('Not supported in the EditorV2 preview')};
+ const unsupported=()=>{throw Error('Not supported in the Remote Editor preview')};
  registerCustomProvider('sftp',{
    capabilities:Caps.FileReadWrite|Caps.PathCaseSensitive,
    onDidChangeCapabilities:Event.None,onDidChangeFile:Event.None,watch:()=>({dispose(){}}),
@@ -43,4 +43,4 @@ async function start(){
  const commands=await getService(ICommandService), notices=await getService(INotificationService);
  window.runtime.EventsOn('editor:file-command',command=>commands.executeCommand(command).catch(error=>notices.error(String(error))));
 }
-start().catch(e=>{document.querySelector('#workbench').textContent='EditorV2: '+String(e)});
+start().catch(e=>{document.querySelector('#workbench').textContent='Remote Editor: '+String(e)});

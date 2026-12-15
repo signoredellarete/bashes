@@ -1,14 +1,14 @@
-# EditorV2 preview
+# Remote Editor preview
 
 Experimental macOS-only workbench using the Code - OSS workbench services
 distributed by CodinGame. This is not the Microsoft VS Code binary. Assets
-are built locally into the plugin package, not loaded from a CDN. EditorV2
+are built locally into the plugin package, not loaded from a CDN. Remote Editor
 shares the native editor transport and document revision checks, not the
 running window, buffers or SFTP channel of Editor.
 
-EditorV2 is the maintained editor preview. The previous Editor is no longer
+Remote Editor is the maintained editor preview. The previous Editor is no longer
 in the online catalog; users can disable and uninstall it independently.
-Update EditorV2 in Manage Plugins after closing its windows.
+Update Remote Editor in Manage Plugins after closing its windows.
 
 On macOS use the native File menu (Command-S / Shift-Command-S). Save As can
 create a new remote file; an unread existing destination is not overwritten.

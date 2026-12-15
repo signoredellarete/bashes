@@ -12,8 +12,8 @@ import iconFolder from '@tabler/icons/outline/folder.svg?raw';
 import iconFolderOpen from '@tabler/icons/outline/folder-open.svg?raw';
 import iconKey from '@tabler/icons/outline/key.svg?raw';
 import iconMinus from '@tabler/icons/outline/minus.svg?raw';
-import iconPencil from '@tabler/icons/outline/pencil.svg?raw';
-import iconEditor from '@tabler/icons/outline/file-pencil.svg?raw';
+import iconSettings from '@tabler/icons/outline/settings.svg?raw';
+import iconEditor from '@tabler/icons/outline/file-code.svg?raw';
 import iconPlugConnectedX from '@tabler/icons/outline/plug-connected-x.svg?raw';
 import iconPlus from '@tabler/icons/outline/plus.svg?raw';
 import iconRefresh from '@tabler/icons/outline/refresh.svg?raw';
@@ -194,7 +194,8 @@ const TABLER_ICONS = Object.freeze({
   'folder-open': iconFolderOpen,
   key: iconKey,
   minus: iconMinus,
-  pencil: iconPencil,
+  settings: iconSettings,
+  'file-code': iconEditor,
   'player-play-filled': iconPlayerPlay,
   'plug-connected-x': iconPlugConnectedX,
   plus: iconPlus,
@@ -268,7 +269,7 @@ app.innerHTML = `
       <div class="session-actions" aria-label="Connection actions">
         <div class="session-action-toolbar">
           <div class="session-action-group">
-            <button id="edit-resource" class="secondary icon-action" type="button" title="Edit connection" aria-label="Edit connection" disabled>${iconMarkup('pencil')}</button>
+            <button id="edit-resource" class="secondary icon-action" type="button" title="Connection settings" aria-label="Connection settings" disabled>${iconMarkup('settings')}</button>
             <button id="header-add-subsystem" class="secondary icon-action" type="button" title="Add subsystem" aria-label="Add subsystem" disabled>${iconMarkup('subtask')}</button>
           </div>
           <div class="session-action-group">
@@ -607,7 +608,7 @@ function renderEditorButton() {
     const active=editorWindows.has(JSON.stringify([p.id,id]));
     if(tab.closed&&!active)continue;
     const btn=document.createElement('button');btn.type='button';btn.className='secondary icon-action';
-    btn.innerHTML=iconEditor;btn.title=p.name;btn.setAttribute('aria-label',p.name);
+    btn.append(iconElement('file-code'));btn.title=p.name;btn.setAttribute('aria-label',p.name);
     btn.classList.toggle('editor-window-open',active);
     btn.onclick=()=>backend.openEditor(id,p.id).catch(error=>writeNotice(String(error),'error'));
     tools.append(btn);

@@ -1,4 +1,4 @@
-name: EditorV2 macOS preview
+name: Remote Editor macOS preview
 on:
   push:
     branches: [feature/v2-modular-architecture]
