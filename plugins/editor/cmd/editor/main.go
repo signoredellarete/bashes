@@ -31,11 +31,13 @@ type Entry struct {
 	Directory bool
 }
 type Window struct {
-	mu     sync.Mutex
-	remote editor.SFTPRemote
-	doc    *editor.Document
-	name   string
-	dirty  atomic.Bool
+	mu         sync.Mutex
+	remote     editor.SFTPRemote
+	doc        *editor.Document
+	name       string
+	target     *editor.Document
+	targetName string
+	dirty      atomic.Bool
 }
 
 func (w *Window) Home() (string, error) { return w.remote.Client.Getwd() }
@@ -82,6 +84,51 @@ func (w *Window) Save(text string) error {
 }
 func (w *Window) Dirty(value bool) { w.dirty.Store(value) }
 
+// Hold the destination revision while the user confirms an overwrite.
+func (w *Window) PrepareSaveAs(name string) (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.target = nil
+	w.targetName = ""
+	if w.doc == nil || !path.IsAbs(name) || path.Clean(name) != name {
+		return false, errors.New("choose an absolute remote file path")
+	}
+	if name == w.name {
+		return false, errors.New("use Save for the current file")
+	}
+	target, err := editor.Open(context.Background(), w.remote, name)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	w.targetName = name
+	w.target = target
+	return target != nil, nil
+}
+func (w *Window) SaveAs(name, text string, replace bool) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if name == "" || w.targetName != name {
+		return errors.New("select a destination first")
+	}
+	target := w.target
+	w.target = nil
+	w.targetName = ""
+	var err error
+	if target == nil {
+		target, err = w.remote.Create(name, text)
+	} else if replace {
+		err = target.Save(context.Background(), w.remote, text)
+	} else {
+		return errors.New("overwrite not confirmed")
+	}
+	if err != nil {
+		return err
+	}
+	w.name = name
+	w.doc = target
+	return nil
+}
+
 // Compare adopts the revision displayed in the diff, never a later revision.
 // Save will still reject another concurrent change.
 func (w *Window) Compare() (string, error) {
@@ -113,7 +160,7 @@ func run() error {
 	if err != nil || req.Method != "hello" {
 		return errors.New("missing plugin handshake")
 	}
-	if err = respond(req.ID, plugin.HelloResponse{APIVersion: 1, PluginID: "org.bashes.editor", Version: "0.1.0", Capabilities: []plugin.Capability{"remote-editor"}}); err != nil {
+	if err = respond(req.ID, plugin.HelloResponse{APIVersion: 1, PluginID: "org.bashes.editor", Version: "0.2.0", Capabilities: []plugin.Capability{"remote-editor"}}); err != nil {
 		return err
 	}
 	req, err = next()

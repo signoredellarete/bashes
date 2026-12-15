@@ -1,8 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bashes Editor</title>
 <link rel="stylesheet" href="style.css"></head><body>
-<header><button id="up" title="Parent directory">Up</button><input id="dir" aria-label="Remote directory"><button id="go">Go</button><strong id="name">Editor</strong><button id="save" disabled>Save</button></header>
-<main><nav aria-label="Remote files"></nav><section id="code"></section><section id="diff" hidden></section></main>
+<header><details id="file-menu"><summary>File</summary><div><button id="save" disabled>Save</button><button id="save-as" disabled>Save As…</button></div></details><strong id="name">Editor</strong></header>
+<main><aside class="explorer"><div class="location"><button id="up" title="Parent directory">↑</button><input id="dir" aria-label="Remote directory"><button id="go">Go</button></div><nav aria-label="Remote files"></nav></aside><section id="code"></section><section id="diff" hidden></section></main>
 <aside id="conflict" hidden>Server version on the left, your draft on the right. <button id="review">Keep my draft and return to editing</button></aside>
 <footer role="status">Loading editor...</footer>
 <dialog><p id="question"></p><button id="keep">Cancel</button><button id="discard">Discard changes</button></dialog>
+<dialog id="destination"><form method="dialog"><label>Save as remote file<input id="target" required></label><div><button value="cancel" formnovalidate>Cancel</button><button value="save">Save</button></div></form></dialog>
 <script src="vs/loader.js"></script><script src="editor.js"></script></body></html>

@@ -184,7 +184,7 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 	return []Offer{offer}, nil
 }
 
-var editorPreviewVersion = "0.1.0"
+var editorPreviewVersion = "0.2.0"
 
 func (o Offer) Download(ctx context.Context) ([]byte, error) {
 	b, err := fetch(ctx, o.url, packageLimit)

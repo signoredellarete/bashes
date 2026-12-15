@@ -14,7 +14,13 @@ updates use independent GitHub releases and do not require a Bashes update.
 3. Edit the same file externally before saving. Editor should show a diff
    and leave the remote file untouched until you review and save again.
 
-This preview edits existing regular UTF-8 files up to 4 MiB. Saving requires
+Expand directories independently in the explorer. Monaco chooses syntax
+highlighting from the filename. File > Save As targets a remote path and
+switches the current document only after a successful write. Creating a new
+destination requires SFTP hard-link support to avoid overwriting a file that
+appears during the operation.
+
+This preview edits regular UTF-8 files up to 4 MiB. Saving requires
 the OpenSSH POSIX rename extension and write access to the parent directory.
 Use disposable files: replacement preserves ordinary mode bits but does not
 preserve hard links, ownership, ACLs or extended attributes. Drafts are held

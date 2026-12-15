@@ -53,4 +53,17 @@ func TestSFTPSaveAndConflict(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("staging leftovers: %v, %v", entries, err)
 	}
+	copy, err := r.Create("copy", "draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Create("copy", "overwrite"); err == nil {
+		t.Fatal("replaced existing destination")
+	}
+	if err = copy.Save(ctx, r, "revised"); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(dir, "copy")); err != nil || string(content) != "revised" {
+		t.Fatalf("copy: %q, %v", content, err)
+	}
 }

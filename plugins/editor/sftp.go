@@ -76,6 +76,27 @@ func (r SFTPRemote) Replace(ctx context.Context, name string, expected [32]byte,
 	if err != nil {
 		return err
 	}
+	return r.stage(name, draft, info.Mode().Perm(), func(temp string) error {
+		if err := check(); err != nil {
+			return err
+		}
+		return r.Client.PosixRename(temp, name)
+	})
+}
+
+// Link a completed private draft without replacing a concurrently created file.
+func (r SFTPRemote) Create(name, draft string) (*Document, error) {
+	if err := validate(draft); err != nil {
+		return nil, err
+	}
+	err := r.stage(name, draft, 0600, func(temp string) error { return r.Client.Link(temp, name) })
+	if err != nil {
+		return nil, fmt.Errorf("create new file (requires server hard-link support): %w", err)
+	}
+	return &Document{path: name, base: draft}, nil
+}
+
+func (r SFTPRemote) stage(name, draft string, mode os.FileMode, promote func(string) error) error {
 	var suffix [16]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return err
@@ -101,14 +122,8 @@ func (r SFTPRemote) Replace(ctx context.Context, name string, expected [32]byte,
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return err
 	}
-	if err := r.Client.Chmod(temp, info.Mode().Perm()); err != nil {
+	if err := r.Client.Chmod(temp, mode); err != nil {
 		return err
 	}
-	if err := check(); err != nil {
-		return err
-	}
-	if err := r.Client.PosixRename(temp, name); err != nil {
-		return fmt.Errorf("replace remote file: %w", err)
-	}
-	return nil
+	return promote(temp)
 }
