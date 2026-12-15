@@ -2,16 +2,24 @@
 set -euo pipefail
 # Called on the desktop runners after their native toolchain is installed.
 platform=${1:?OS}; arch=${2:?architecture}; extra=${3:-}
-root=dist/editor-stage/org.bashes.editor
+slug=${4:-editor}
+root=dist/$slug-stage/org.bashes.$slug
 mkdir -p "$root/ui"
-npm ci --prefix plugins/editor --ignore-scripts
-cp plugins/editor/manifest.json "$root/"
+npm ci --prefix "plugins/$slug" --ignore-scripts
+cp "plugins/$slug/manifest.json" "$root/"
+if [[ $slug == editorv2 ]]; then
+  NODE_OPTIONS=--max-old-space-size=6144 npm run build --prefix plugins/editorv2
+  cp -R plugins/editorv2/dist/. "$root/ui/"
+else
 cp plugins/editor/ui/* "$root/ui/"
 cp -R plugins/editor/node_modules/monaco-editor/min/vs "$root/ui/"
 cp plugins/editor/node_modules/monaco-editor/LICENSE "$root/Monaco-LICENSE"
 cp plugins/editor/node_modules/monaco-editor/ThirdPartyNotices.txt "$root/"
+fi
 name=editor
-ldflags="-s -w"
+version=$(node -p "require('./plugins/$slug/manifest.json').version")
+title=$(node -p "require('./plugins/$slug/manifest.json').name")
+ldflags="-s -w -X main.packageID=org.bashes.$slug -X main.packageVersion=$version -X main.windowTitle=$title"
 if [[ $platform == windows ]]; then name=editor.exe; ldflags+=" -H windowsgui"; fi
 build() { GOOS="$platform" GOARCH="$1" go build -tags "production,desktop,editorwindow${extra:+,$extra}" -ldflags "$ldflags" -o "$2" ./plugins/editor/cmd/editor; }
 if [[ $arch == universal ]]; then
@@ -22,4 +30,4 @@ if [[ $arch == universal ]]; then
 else
   build "$arch" "$root/$name"
 fi
-tar -czf "dist/plugin-editor-$platform-$arch${extra:+-$extra}.tar.gz" -C dist/editor-stage org.bashes.editor
+tar -czf "dist/plugin-$slug-$platform-$arch${extra:+-$extra}.tar.gz" -C "dist/$slug-stage" "org.bashes.$slug"

@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "plugins": [
+    {"slug":"editor","name":"Editor","version":"0.2.0","previewRun":"49521636877"},
+    {"slug":"editorv2","name":"EditorV2","version":"0.1.0","workflow":"editorv2-preview"}
+  ]
+}

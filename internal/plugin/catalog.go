@@ -65,12 +65,12 @@ func jsonPage(ctx context.Context, url string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-func assetNames() (artifact, archive string) {
+func assetNames(slug string) (artifact, archive string) {
 	p := runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "darwin" {
-		return "plugin-editor-macos-universal", "plugin-editor-darwin-universal.tar.gz"
+		return "plugin-" + slug + "-macos-universal", "plugin-" + slug + "-darwin-universal.tar.gz"
 	}
-	artifact = "plugin-editor-" + p
+	artifact = "plugin-" + slug + "-" + p
 	archive = artifact
 	if runtime.GOOS == "linux" {
 		if runtime.GOARCH == "amd64" {
@@ -123,8 +123,61 @@ func newer(a, b string) bool {
 	return false
 }
 func Online(ctx context.Context, previewRun string) ([]Offer, error) {
-	artifact, archive := assetNames()
-	offer := Offer{ID: OfficialEditor, Name: "Editor", asset: archive}
+	ref := "main"
+	if previewRun != "" {
+		ref = "feature/v2-modular-architecture"
+	}
+	var index struct {
+		Schema  int
+		Plugins []catalogEntry
+	}
+	if err := jsonPage(ctx, "https://raw.githubusercontent.com/"+repo+"/"+ref+"/plugins/catalog.json", &index); err != nil {
+		return nil, err
+	}
+	if index.Schema != 1 || len(index.Plugins) > 64 {
+		return nil, errors.New("unsupported plugin catalog")
+	}
+	out := []Offer{}
+	seen := map[string]bool{}
+	for _, entry := range index.Plugins {
+		if !pluginIDPattern.MatchString(entry.Slug) || strings.Contains(entry.Slug, ".") || entry.Name == "" || seen[entry.Slug] {
+			return nil, errors.New("invalid plugin catalog entry")
+		}
+		seen[entry.Slug] = true
+		run := previewRun
+		if run != "" && entry.PreviewRun != "" {
+			run = entry.PreviewRun
+		}
+		if run != "" && entry.Workflow != "" {
+			if !pluginIDPattern.MatchString(entry.Workflow) {
+				return nil, errors.New("invalid plugin workflow")
+			}
+			var runs struct {
+				Runs []struct{ ID int64 } `json:"workflow_runs"`
+			}
+			url := api + "/actions/workflows/" + entry.Workflow + ".yml/runs?branch=feature%2Fv2-modular-architecture&event=push&status=success&per_page=1"
+			if err := jsonPage(ctx, url, &runs); err != nil {
+				return nil, err
+			}
+			if len(runs.Runs) == 0 {
+				continue
+			}
+			run = strconv.FormatInt(runs.Runs[0].ID, 10)
+		}
+		offers, err := entry.offers(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, offers...)
+	}
+	return out, nil
+}
+
+type catalogEntry struct{ Slug, Name, Version, PreviewRun, Workflow string }
+
+func (entry catalogEntry) offers(ctx context.Context, previewRun string) ([]Offer, error) {
+	artifact, archive := assetNames(entry.Slug)
+	offer := Offer{ID: "org.bashes." + entry.Slug, Name: entry.Name, asset: archive}
 	if previewRun != "" {
 		if _, err := strconv.ParseUint(previewRun, 10, 64); err != nil {
 			return nil, err
@@ -141,14 +194,14 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 		}
 		for _, a := range page.Artifacts {
 			if a.Name == artifact && !a.Expired && validDigest(a.Digest) {
-				offer.Version = editorPreviewVersion
+				offer.Version = entry.Version
 				offer.digest = a.Digest
 				offer.zipped = true
 				offer.url = fmt.Sprintf("https://nightly.link/%s/actions/artifacts/%d.zip", repo, a.ID)
 				return []Offer{offer}, nil
 			}
 		}
-		return nil, errors.New("Editor preview package is not available for this build (still building or expired)")
+		return nil, nil
 	}
 	for page := 1; ; page++ {
 		var releases []struct {
@@ -160,7 +213,7 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 			return nil, err
 		}
 		for _, r := range releases {
-			v, ok := strings.CutPrefix(r.Tag, "editor-v")
+			v, ok := strings.CutPrefix(r.Tag, entry.Slug+"-v")
 			if !ok || r.Draft || r.Prerelease || !newer(v, offer.Version) {
 				continue
 			}
@@ -184,7 +237,9 @@ func Online(ctx context.Context, previewRun string) ([]Offer, error) {
 	return []Offer{offer}, nil
 }
 
-var editorPreviewVersion = "0.2.0"
+func managedID(id string) bool {
+	return strings.HasPrefix(id, "org.bashes.") && pluginIDPattern.MatchString(id)
+}
 
 func (o Offer) Download(ctx context.Context) ([]byte, error) {
 	b, err := fetch(ctx, o.url, packageLimit)

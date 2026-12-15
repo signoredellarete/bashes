@@ -1,0 +1,23 @@
+name: EditorV2 macOS preview
+on:
+  push:
+    branches: [feature/v2-modular-architecture]
+    paths: ['plugins/editorv2/**', 'plugins/editor/cmd/editor/**', 'scripts/package-editor.sh', '.github/workflows/editorv2-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v6
+        with: {node-version: 24}
+      - run: bash scripts/package-editor.sh darwin universal '' editorv2
+      - uses: actions/upload-artifact@v6
+        with:
+          name: plugin-editorv2-macos-universal
+          path: dist/plugin-editorv2-darwin-universal.tar.gz
+          if-no-files-found: error

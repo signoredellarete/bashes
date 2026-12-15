@@ -119,7 +119,7 @@ func (r *Registry) inventory() (Inventory, error) {
 	plugins := make([]PluginInfo, 0, len(candidates)+len(enabled))
 	for _, candidate := range candidates {
 		info := candidateInfo(candidate, enabled)
-		info.Managed = info.ID == OfficialEditor && filepath.Clean(candidate.Directory) == filepath.Join(r.root, info.ID)
+		info.Managed = managedID(info.ID) && filepath.Clean(candidate.Directory) == filepath.Join(r.root, info.ID)
 		plugins = append(plugins, info)
 		if info.ID != "" {
 			seen[info.ID] = struct{}{}

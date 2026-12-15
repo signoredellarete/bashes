@@ -73,7 +73,7 @@ func unpack(data []byte, dir, id string) error {
 func (r *Registry) Install(o Offer, data []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if o.ID != OfficialEditor {
+	if !managedID(o.ID) {
 		return errors.New("unknown official plugin")
 	}
 	if err := os.MkdirAll(r.root, 0700); err != nil {
@@ -167,7 +167,7 @@ func (r *Registry) Install(o Offer, data []byte) error {
 func (r *Registry) Uninstall(id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if id != OfficialEditor {
+	if !managedID(id) {
 		return errors.New("unknown managed plugin")
 	}
 	settings, err := r.settings.Load()

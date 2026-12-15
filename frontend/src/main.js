@@ -274,7 +274,7 @@ app.innerHTML = `
           <div class="session-action-group">
             <button id="open-keys-panel" class="secondary icon-action" type="button" title="SSH keys" aria-label="SSH keys" disabled>${iconMarkup('key')}</button>
             <button id="open-file-transfer" class="secondary icon-action" type="button" title="Files" aria-label="Files" disabled>${iconMarkup('folder')}</button>
-            <button id="open-editor" class="secondary icon-action" type="button" title="Editor" aria-label="Editor" hidden>${iconEditor}</button>
+            <span id="editor-tools" style="display:contents"></span>
             <button id="open-tunnel-panel" class="secondary icon-action" type="button" title="SSH tunnel" aria-label="SSH tunnel" disabled>${iconMarkup('arrows-transfer-up')}</button>
           </div>
           <div class="session-action-group">
@@ -596,26 +596,35 @@ settingsController = createSettingsController({
 });
 
 const editorWindows = new Set();
-let editorEnabled = false;
+let enabledEditors = [];
 function renderEditorButton() {
-  const btn = document.querySelector('#open-editor');
+  const tools = document.querySelector('#editor-tools');
   const id = state.activeSessionId;
   const tab = state.sessions.get(id);
-  btn.hidden = !editorEnabled || tab?.kind !== 'ssh' || tab.pending || (tab.closed && !editorWindows.has(id));
-  btn.classList.toggle('editor-window-open', editorWindows.has(id));
+  tools.replaceChildren();
+  if(tab?.kind!=='ssh'||tab.pending)return;
+  for(const p of enabledEditors){
+    const active=editorWindows.has(JSON.stringify([p.id,id]));
+    if(tab.closed&&!active)continue;
+    const btn=document.createElement('button');btn.type='button';btn.className='secondary icon-action';
+    btn.innerHTML=iconEditor;btn.title=p.name;btn.setAttribute('aria-label',p.name);
+    btn.classList.toggle('editor-window-open',active);
+    btn.onclick=()=>backend.openEditor(id,p.id).catch(error=>writeNotice(String(error),'error'));
+    tools.append(btn);
+  }
 }
 async function refreshEditorAvailability() {
   const inventory = await apiGetPluginInventory();
-  editorEnabled = inventory.plugins?.some(p => p.id === 'org.bashes.editor' && p.available && p.enabled);
+  enabledEditors = (inventory.plugins??[]).filter(p=>p.available&&p.enabled&&p.capabilities?.includes('remote-editor'));
   renderEditorButton();
   return inventory;
 }
 refreshEditorAvailability().catch(() => {});
-onRuntimeEvent('editor:window', ({id, open}) => {
-  if (open) editorWindows.add(id); else editorWindows.delete(id);
+onRuntimeEvent('editor:window', ({id,plugin, open}) => {
+  const key=JSON.stringify([plugin,id]);
+  if (open) editorWindows.add(key); else editorWindows.delete(key);
   renderEditorButton();
 });
-document.querySelector('#open-editor').onclick = () => backend.openEditor(state.activeSessionId).catch(error => writeNotice(String(error), 'error'));
 const pluginsPanel = mount(PluginsPanel, {
   target: document.querySelector('#plugins-root'),
   props: {

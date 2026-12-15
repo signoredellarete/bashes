@@ -493,6 +493,10 @@ Follow the [plugin development and release rules](PLUGIN_DEVELOPMENT.md).
 - [x] Package Editor separately as a manually installed preview artifact.
 - [x] Discover compatible online packages and install/update from Manage Plugins;
   enforce archive integrity and keep enablement separate.
+- [x] Move the official plugin list outside the host binary and support multiple
+  enabled remote-editor providers with independent windows on the same SSH tab.
+- [ ] Compare the optional macOS EditorV2 Code - OSS workbench with Editor:
+  startup, memory, two remote documents and conflict handling.
 - [ ] Validate native window behavior and finish recovery for interrupted edits.
 - [ ] Verify installation, updates, cleanup and diagnostics on supported platforms.
 

@@ -13,7 +13,14 @@ import (
 	"github.com/signoredellarete/bashes/internal/plugin"
 )
 
-const editorID = "org.bashes.editor"
+func (a *App) pluginOpen(id string) bool {
+	for _, p := range a.editorWindows {
+		if p.Info().PluginID == id {
+			return true
+		}
+	}
+	return false
+}
 
 // Only preview builds receive an Actions run ID; production uses releases.
 var pluginPreviewRun string
@@ -33,16 +40,13 @@ func (a *App) InstallOnlinePlugin(id, version string) error {
 		if offer.ID != id || offer.Version != version {
 			continue
 		}
-		if a.hasEditors() {
-			return errors.New("close Editor before updating it")
-		}
 		data, err := offer.Download(context.Background())
 		if err != nil {
 			return err
 		}
 		a.editorMu.Lock()
 		defer a.editorMu.Unlock()
-		if len(a.editorWindows) != 0 {
+		if a.pluginOpen(id) {
 			return errors.New("close Editor before updating it")
 		}
 		return a.pluginRegistry.Install(offer, data)
@@ -59,24 +63,28 @@ func (a *App) hasEditors() bool {
 func (a *App) UninstallPlugin(id string) error {
 	a.editorMu.Lock()
 	defer a.editorMu.Unlock()
-	if id == editorID && len(a.editorWindows) != 0 {
+	if a.pluginOpen(id) {
 		return errors.New("close Editor before uninstalling it")
 	}
 	return a.pluginRegistry.Uninstall(id)
 }
 
-func (a *App) OpenEditor(id string) error {
+func (a *App) OpenEditor(id, pluginID string) error {
 	a.editorMu.Lock()
 	defer a.editorMu.Unlock()
-	candidate, err := a.pluginRegistry.EnabledCandidate(editorID)
+	candidate, err := a.pluginRegistry.EnabledCandidate(pluginID)
 	if err != nil {
 		return err
 	}
+	if !candidate.Manifest.Supports("remote-editor") {
+		return errors.New("plugin does not provide a remote editor")
+	}
+	key := pluginID + "\x00" + id
 	ctx := a.runtimeContext()
 	if ctx == nil {
 		return errors.New("desktop is not running")
 	}
-	if p := a.editorWindows[id]; p != nil {
+	if p := a.editorWindows[key]; p != nil {
 		var ok bool
 		return p.Call(ctx, "focus", nil, &ok)
 	}
@@ -117,17 +125,17 @@ func (a *App) OpenEditor(id string) error {
 	if a.editorWindows == nil {
 		a.editorWindows = make(map[string]*plugin.Process)
 	}
-	a.editorWindows[id] = p
-	a.emitData("editor:window", map[string]any{"id": id, "open": true})
+	a.editorWindows[key] = p
+	a.emitData("editor:window", map[string]any{"id": id, "plugin": pluginID, "open": true})
 	go func() {
 		<-p.Done()
 		listener.Close()
 		channel.Close()
 		a.editorMu.Lock()
 		defer a.editorMu.Unlock()
-		if a.editorWindows[id] == p {
-			delete(a.editorWindows, id)
-			a.emitData("editor:window", map[string]any{"id": id, "open": false})
+		if a.editorWindows[key] == p {
+			delete(a.editorWindows, key)
+			a.emitData("editor:window", map[string]any{"id": id, "plugin": pluginID, "open": false})
 		}
 	}()
 	return nil

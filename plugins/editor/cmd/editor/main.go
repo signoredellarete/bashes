@@ -31,6 +31,7 @@ type Entry struct {
 	Directory bool
 }
 type Window struct {
+	documents  map[string]*editor.Document
 	mu         sync.Mutex
 	remote     editor.SFTPRemote
 	doc        *editor.Document
@@ -38,6 +39,49 @@ type Window struct {
 	target     *editor.Document
 	targetName string
 	dirty      atomic.Bool
+}
+
+var packageID = "org.bashes.editor"
+var packageVersion = "0.2.0"
+var windowTitle = "Bashes Editor"
+
+func (w *Window) RemoteStat(name string) (map[string]int64, error) {
+	f, err := w.remote.Client.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	kind := int64(1)
+	if f.IsDir() {
+		kind = 2
+	} else if !f.Mode().IsRegular() {
+		return nil, errors.New("unsupported remote file type")
+	}
+	return map[string]int64{"type": kind, "size": f.Size(), "mtime": f.ModTime().UnixMilli(), "ctime": 0}, nil
+}
+func (w *Window) ReadDocument(name string) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	doc, err := editor.Open(context.Background(), w.remote, name)
+	if err != nil {
+		return "", err
+	}
+	if w.documents == nil {
+		w.documents = make(map[string]*editor.Document)
+	}
+	// A background reread must not advance the revision protecting an existing draft.
+	if w.documents[name] == nil {
+		w.documents[name] = doc
+	}
+	return doc.Original(), nil
+}
+func (w *Window) WriteDocument(name, text string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	doc := w.documents[name]
+	if doc == nil {
+		return errors.New("open the existing remote file before saving")
+	}
+	return doc.Save(context.Background(), w.remote, text)
 }
 
 func (w *Window) Home() (string, error) { return w.remote.Client.Getwd() }
@@ -160,7 +204,7 @@ func run() error {
 	if err != nil || req.Method != "hello" {
 		return errors.New("missing plugin handshake")
 	}
-	if err = respond(req.ID, plugin.HelloResponse{APIVersion: 1, PluginID: "org.bashes.editor", Version: "0.2.0", Capabilities: []plugin.Capability{"remote-editor"}}); err != nil {
+	if err = respond(req.ID, plugin.HelloResponse{APIVersion: 1, PluginID: packageID, Version: packageVersion, Capabilities: []plugin.Capability{"remote-editor"}}); err != nil {
 		return err
 	}
 	req, err = next()
@@ -185,7 +229,7 @@ func run() error {
 	}
 	defer client.Close()
 	w := &Window{remote: editor.SFTPRemote{Client: client}}
-	return wails.Run(&options.App{Title: "Bashes Editor", Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
+	return wails.Run(&options.App{Title: windowTitle, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
 		OnDomReady: func(ctx context.Context) {
 			respond(req.ID, true)
 			go func() {

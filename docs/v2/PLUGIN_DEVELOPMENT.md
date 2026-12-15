@@ -42,6 +42,12 @@ builds trust GitHub Actions provenance, not this stable publishing key.
   artifacts. Publish stable plugin releases with `make_latest: false`, not
   as prereleases. Verify the Linux installer and core update checker still
   resolve a core release.
+- The live official index is `plugins/catalog.json` in this repository. Clients
+  read it on Refresh (main for production, the v2 branch for previews). Add a
+  slug, display name and preview version there; use a trusted Actions run or
+  plugin-specific push workflow for preview packages. Stable clients ignore
+  those preview fields and resolve signed assets from the plugin's release tags.
+  A new provider of the existing remote-editor capability needs no core change.
 - Generate release metadata and checksums from the build. Include plugin ID,
   version, compatible host/API versions and packages by OS and architecture.
   Keep official plugin IDs and tag prefixes in the same repository; do not
