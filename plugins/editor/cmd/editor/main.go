@@ -84,6 +84,12 @@ func (w *Window) WriteDocument(name, text string) error {
 	return w.WriteWorkbenchDocument(name, text, false, true)
 }
 
+func (w *Window) RenameFile(from, to string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.remote.RenameFile(from, to, w.documents)
+}
+
 func (w *Window) WriteWorkbenchDocument(name, text string, create, overwrite bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

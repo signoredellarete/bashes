@@ -1,6 +1,6 @@
 {
   "schema": 1,
   "plugins": [
-    {"slug":"editorv2","name":"EditorV2","version":"0.2.0","workflow":"editorv2-preview"}
+    {"slug":"editorv2","name":"EditorV2","version":"0.2.1","workflow":"editorv2-preview"}
   ]
 }

@@ -28,7 +28,8 @@ async function start(){
    readdir:async uri=>(await api.List(uri.path)).map(f=>[f.Name,f.Directory?FileType.Directory:FileType.File]),
    readFile:async uri=>new TextEncoder().encode(await api.ReadDocument(uri.path)),
    writeFile:async(uri,data,options)=>api.WriteWorkbenchDocument(uri.path,new TextDecoder('utf-8',{fatal:true}).decode(data),options.create,options.overwrite),
-   delete:unsupported,rename:unsupported,mkdir:unsupported
+   rename:(from,to)=>api.RenameFile(from.path,to.path),
+   delete:unsupported,mkdir:unsupported
  });
  const container=document.querySelector('#workbench');container.replaceChildren();
  await initialize({...files(),...configuration(),...theme(),...languages(),...textmate(),...dialogs(),...workbench(),...explorer()},container,{

@@ -1,4 +1,4 @@
-{"name":"bashes-editorv2","version":"0.2.0","private":true,"type":"module","scripts":{"build":"vite build"},"dependencies":{
+{"name":"bashes-editorv2","version":"0.2.1","private":true,"type":"module","scripts":{"build":"vite build"},"dependencies":{
  "@codingame/monaco-vscode-languages-service-override":"41.0.0",
  "@codingame/monaco-vscode-textmate-service-override":"41.0.0",
  "@codingame/monaco-vscode-dialogs-service-override":"41.0.0",

@@ -12,6 +12,8 @@ Update EditorV2 in Manage Plugins after closing its windows.
 
 On macOS use the native File menu (Command-S / Shift-Command-S). Save As can
 create a new remote file; an unread existing destination is not overwritten.
+Use Rename in the explorer to rename a regular file. Its destination must not
+already exist. Open files retain their save-conflict protection after renaming.
 Test resizing and maximizing with a long line: horizontal scrolling belongs
 inside the editor, not on the outer window. Shell, Python, Go, JSON, YAML,
 JavaScript and PHP grammars ship with the plugin and require no network.

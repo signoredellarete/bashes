@@ -66,4 +66,24 @@ func TestSFTPSaveAndConflict(t *testing.T) {
 	if content, err := os.ReadFile(filepath.Join(dir, "copy")); err != nil || string(content) != "revised" {
 		t.Fatalf("copy: %q, %v", content, err)
 	}
+	from, to := filepath.Join(dir, "copy"), filepath.Join(dir, "renamed")
+	docs := map[string]*Document{from: copy}
+	if err := r.RenameFile(from, name, docs); err == nil {
+		t.Fatal("renamed over existing file")
+	}
+	if err := r.RenameFile(from, to, docs); err != nil {
+		t.Fatal(err)
+	}
+	if docs[from] != nil || docs[to] != copy {
+		t.Fatal("lost open document")
+	}
+	if err := copy.Save(ctx, r, "after rename"); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(to); err != nil || string(content) != "after rename" {
+		t.Fatalf("renamed: %q, %v", content, err)
+	}
+	if _, err := os.Stat(from); !os.IsNotExist(err) {
+		t.Fatal("old path still exists")
+	}
 }
