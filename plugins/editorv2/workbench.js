@@ -8,6 +8,7 @@ import '@codingame/monaco-vscode-go-default-extension';
 import '@codingame/monaco-vscode-json-default-extension';
 import '@codingame/monaco-vscode-yaml-default-extension';
 import '@codingame/monaco-vscode-javascript-default-extension';
+import '@codingame/monaco-vscode-markdown-basics-default-extension';
 import '@codingame/monaco-vscode-php-default-extension';
 import workbench from '@codingame/monaco-vscode-workbench-service-override';
 import explorer from '@codingame/monaco-vscode-explorer-service-override';

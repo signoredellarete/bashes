@@ -18,4 +18,4 @@ Use Rename in the explorer to rename a regular file. Its destination must not
 already exist. Open files retain their save-conflict protection after renaming.
 Test resizing and maximizing with a long line: horizontal scrolling belongs
 inside the editor, not on the outer window. Shell, Python, Go, JSON, YAML,
-JavaScript and PHP grammars ship with the plugin and require no network.
+JavaScript, Markdown and PHP grammars ship with the plugin and require no network.
