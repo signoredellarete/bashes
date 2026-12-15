@@ -35,7 +35,7 @@ async function start(){
  const container=document.querySelector('#workbench');container.replaceChildren();
  await initialize({...files(),...configuration(),...theme(),...languages(),...textmate(),...dialogs(),...workbench(),...explorer()},container,{
    workspaceProvider:{workspace:{folderUri},trusted:false,open:async()=>false},
-   configurationDefaults:{'workbench.startupEditor':'none','telemetry.telemetryLevel':'off','workbench.editor.enablePreview':false,'window.menuBarVisibility':'hidden','files.simpleDialog.enable':true}
+   configurationDefaults:{'workbench.startupEditor':'none','telemetry.telemetryLevel':'off','workbench.editor.enablePreview':false,'window.menuBarVisibility':(await window.runtime.Environment()).platform==='darwin'?'hidden':'visible','files.simpleDialog.enable':true}
  });
  const copies=await getService(IWorkingCopyService);
  copies.onDidChangeDirty(()=>api.Dirty(copies.hasDirty));

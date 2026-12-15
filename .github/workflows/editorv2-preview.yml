@@ -1,14 +1,25 @@
-name: Remote Editor macOS preview
+name: Remote Editor packages
 on:
   push:
     branches: [feature/v2-modular-architecture]
-    paths: ['plugins/editorv2/**', 'plugins/editor/cmd/editor/**', 'scripts/package-editor.sh', '.github/workflows/editorv2-preview.yml']
+    tags: ['editorv2-v*']
+    paths: ['plugins/editorv2/**', 'plugins/editor/**', 'internal/plugin/**', 'scripts/package-editor.sh', 'scripts/check-editor-package.mjs', '.github/workflows/editorv2-preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15-intel, os: darwin, arch: universal, artifact: macos-universal}
+          - {runner: windows-2022, os: windows, arch: amd64, artifact: windows-amd64}
+          - {runner: windows-2022, os: windows, arch: arm64, artifact: windows-arm64}
+          - {runner: ubuntu-22.04, os: linux, arch: amd64, gtk: '4.0', artifact: linux-amd64-webkit40}
+          - {runner: ubuntu-24.04, os: linux, arch: amd64, gtk: '4.1', artifact: linux-amd64-webkit41}
+          - {runner: ubuntu-24.04-arm, os: linux, arch: arm64, gtk: '4.1', artifact: linux-arm64}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -16,11 +27,67 @@ jobs:
       - uses: actions/setup-node@v6
         with: {node-version: 24}
       - run: node --test plugins/editorv2/update-check.test.js
-      - run: bash scripts/package-editor.sh darwin universal '' editorv2
+      - if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-${{ matrix.gtk }}-dev
+      - shell: bash
         env:
-          PLUGIN_PREVIEW_RUN: ${{ github.run_id }}
+          PLUGIN_PREVIEW_RUN: ${{ !startsWith(github.ref, 'refs/tags/') && github.run_id || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "editorv2-v$(node -p "require('./plugins/editorv2/manifest.json').version")"
+          fi
+          bash scripts/package-editor.sh ${{ matrix.os }} ${{ matrix.arch }} "${{ matrix.gtk == '4.1' && 'webkit2_41' || '' }}" editorv2
+          for file in dist/plugin-editorv2-*.tar.gz; do
+            executable=$(node -p "require('./plugins/editorv2/manifest.json').executables['${{ matrix.os }}/${{ matrix.arch == 'universal' && 'arm64' || matrix.arch }}']")
+            tar -tzf "$file" > "$RUNNER_TEMP/editor-files.txt"
+            for entry in manifest.json ui/index.html "$executable"; do
+              grep -Fx "org.bashes.editorv2/$entry" "$RUNNER_TEMP/editor-files.txt"
+            done
+            if [[ "${{ matrix.artifact }}" != windows-arm64 ]]; then
+              smoke=$(mktemp -d)
+              tar -xzf "$file" -C "$smoke"
+              node scripts/check-editor-package.mjs "$smoke/org.bashes.editorv2"
+            fi
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              api=$(node -p "require('./plugins/editorv2/manifest.json').apiVersion")
+              mv "$file" "dist/plugin-api$api-${file#dist/plugin-}"
+            fi
+          done
       - uses: actions/upload-artifact@v6
         with:
-          name: plugin-editorv2-macos-universal
-          path: dist/plugin-editorv2-darwin-universal.tar.gz
+          name: plugin-editorv2-${{ matrix.artifact }}
+          path: dist/plugin-*.tar.gz
           if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/editorv2-v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with: {pattern: 'plugin-editorv2-*', path: packages, merge-multiple: true}
+      - name: Sign, verify and publish all platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.PLUGIN_RELEASE_ED25519_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key" "$key.pub"' EXIT
+          printf '%s\n' "${SIGNING_KEY:?Missing plugin publisher key}" > "$key"
+          openssl pkey -in "$key" -pubout -out "$key.pub"
+          actual=$(openssl pkey -pubin -in "$key.pub" -outform DER | tail -c 32 | base64 -w0)
+          test "$actual" = "$(cat internal/plugin/publisher.pub)"
+          assets=(packages/plugin-api*-editorv2-*.tar.gz)
+          test "${#assets[@]}" = 6
+          for file in "${assets[@]}"; do
+            openssl pkeyutl -sign -rawin -inkey "$key" -in "$file" -out "$file.sig"
+            openssl pkeyutl -verify -rawin -pubin -inkey "$key.pub" -in "$file" -sigfile "$file.sig"
+          done
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "Remote Editor ${GITHUB_REF_NAME#editorv2-v}" --notes "Remote Editor for macOS, Windows and Linux."

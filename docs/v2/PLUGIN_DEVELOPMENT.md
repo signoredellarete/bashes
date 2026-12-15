@@ -24,10 +24,26 @@ nightly.link provides anonymous transport only. Stable archives additionally
 require an Ed25519 detached signature. Before the first stable plugin release,
 the maintainer generates an Ed25519 key offline, puts the private PKCS8 PEM
 in the publishing secret `PLUGIN_RELEASE_ED25519_PEM` and pins the Base64 raw
-32-byte public key in `internal/plugin/catalog.go:releasePublicKey` in a
+32-byte public key in `internal/plugin/publisher.pub` in a
 reviewed core commit. An empty key fails closed. Rotate by shipping the new
 public key to the core before publishing with the new private key. Preview
 builds trust GitHub Actions provenance, not this stable publishing key.
+
+Release checklist for Remote Editor:
+
+1. Generate the Ed25519 key on the maintainer's own machine, outside this
+   repository. Never send the private PEM in chat or commit it. The public
+   file contains base64 of the raw key, not PEM or an SSH public key.
+2. Verify all six package jobs and test install, enable, open/save and close
+   on macOS, Windows and Linux. Test Linux amd64 with both supported WebKit
+   ABIs; the arm64 package uses WebKitGTK 4.1.
+3. With the signing secret configured and the matching public key committed,
+   an approved `editorv2-v<manifest version>` tag builds all six archives.
+   The workflow checks the key, verifies each signature, then publishes
+   the plugin release without marking it as the latest Bashes release.
+4. Verify the production client against those assets with the stable index
+   on main before tagging Bashes 2.0.0. Preview installs alone do not test
+   the stable channel.
 
 ## One repository, independent releases
 

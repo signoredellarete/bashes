@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -36,6 +37,7 @@ var network = &http.Client{Timeout: 90 * time.Second}
 
 // Provision this public key in core before enabling stable plugin releases.
 // Preview offers are separately scoped to a trusted desktop build's run.
+//go:embed publisher.pub
 var releasePublicKey string
 
 func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
@@ -288,7 +290,7 @@ func (o Offer) Download(ctx context.Context) ([]byte, error) {
 		return nil, errors.New("plugin package checksum mismatch")
 	}
 	if !o.zipped {
-		key, err := base64.StdEncoding.DecodeString(releasePublicKey)
+		key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(releasePublicKey))
 		if err != nil || len(key) != ed25519.PublicKeySize {
 			return nil, errors.New("no trusted plugin release key configured in this Bashes build")
 		}

@@ -31,4 +31,4 @@ if [[ $arch == universal ]]; then
 else
   build "$arch" "$root/$name"
 fi
-tar -czf "dist/plugin-$slug-$platform-$arch${extra:+-$extra}.tar.gz" -C "dist/$slug-stage" "org.bashes.$slug"
+COPYFILE_DISABLE=1 tar -czf "dist/plugin-$slug-$platform-$arch${extra:+-$extra}.tar.gz" -C "dist/$slug-stage" "org.bashes.$slug"
