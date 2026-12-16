@@ -30,14 +30,7 @@ jobs:
       - name: Embed Remote Editor icon (Wails resource 3)
         if: matrix.os == 'windows'
         working-directory: plugins/editorv2/windows
-        shell: pwsh
-        run: |
-          llvm-rc /fo editor.res editor.rc
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $converter = & $vswhere -latest -products '*' -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\cvtres.exe' | Select-Object -First 1
-          if (!$converter) { throw 'MSVC cvtres.exe not found' }
-          & $converter /machine:${{ matrix.arch == 'arm64' && 'ARM64' || 'X64' }} /out:../../editor/cmd/editor/icon_windows_${{ matrix.arch }}.syso editor.res
+        run: go run . ${{ matrix.arch }}
       - if: matrix.os == 'linux'
         run: |
           sudo apt-get update
