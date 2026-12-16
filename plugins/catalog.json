@@ -1,6 +1,6 @@
 {
   "schema": 1,
   "plugins": [
-    {"slug":"editorv2","name":"Remote Editor","version":"0.3.2","workflow":"editorv2-preview"}
+    {"slug":"editorv2","name":"Remote Editor","version":"0.3.3","workflow":"editorv2-preview"}
   ]
 }
