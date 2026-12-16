@@ -34,7 +34,10 @@ jobs:
         run: |
           llvm-rc /fo editor.res editor.rc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          llvm-cvtres /machine:${{ matrix.arch == 'arm64' && 'ARM64' || 'X64' }} /out:../../editor/cmd/editor/icon_windows_${{ matrix.arch }}.syso editor.res
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $converter = & $vswhere -latest -products '*' -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\cvtres.exe' | Select-Object -First 1
+          if (!$converter) { throw 'MSVC cvtres.exe not found' }
+          & $converter /machine:${{ matrix.arch == 'arm64' && 'ARM64' || 'X64' }} /out:../../editor/cmd/editor/icon_windows_${{ matrix.arch }}.syso editor.res
       - if: matrix.os == 'linux'
         run: |
           sudo apt-get update
