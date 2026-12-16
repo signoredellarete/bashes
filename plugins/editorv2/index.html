@@ -1,2 +1,25 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Remote Editor</title><style>html,body{height:100%;margin:0;overflow:hidden;background:#1e1e1e;color:white}#workbench{position:fixed;inset:0;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box}</style></head>
-<body><main id="workbench">Opening remote workspace...</main><script type="module" src="./workbench.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Remote Editor</title>
+  <style>
+    html, body { height:100%; margin:0; overflow:hidden; background:#1e1e1e; color:white }
+    body { display:flex; flex-direction:column }
+    #workbench { position:relative; flex:1; min-width:0; min-height:0; overflow:hidden; box-sizing:border-box }
+    #update:not([hidden]) { display:flex; align-items:center; gap:12px; padding:5px 10px 5px 14px;
+      background:#343e60; border-left:3px solid #ef9510; font:13px/1.5 system-ui,sans-serif }
+    #update button { margin-left:auto; padding:0; flex:none; width:28px; height:28px; cursor:pointer;
+      background:transparent; color:inherit; border:0; border-radius:4px; font-size:18px }
+    #update button:hover { background:#ffffff20 }
+  </style>
+</head>
+<body>
+  <aside id="update" hidden>
+    <span role="status"></span>
+    <button type="button" aria-label="Dismiss update notification" title="Dismiss">&#10005;</button>
+  </aside>
+  <main id="workbench">Opening remote workspace...</main>
+  <script type="module" src="./workbench.js"></script>
+</body>
+</html>
