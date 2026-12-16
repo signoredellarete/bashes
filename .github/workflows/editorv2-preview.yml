@@ -27,6 +27,14 @@ jobs:
       - uses: actions/setup-node@v6
         with: {node-version: 24}
       - run: node --test plugins/editorv2/update-check.test.js
+      - name: Embed Remote Editor icon (Wails resource 3)
+        if: matrix.os == 'windows'
+        working-directory: plugins/editorv2/windows
+        shell: pwsh
+        run: |
+          llvm-rc /fo editor.res editor.rc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          llvm-cvtres /machine:${{ matrix.arch == 'arm64' && 'ARM64' || 'X64' }} /out:../../editor/cmd/editor/icon_windows_${{ matrix.arch }}.syso editor.res
       - if: matrix.os == 'linux'
         run: |
           sudo apt-get update

@@ -8,6 +8,7 @@ mkdir -p "$root/ui"
 npm ci --prefix "plugins/$slug" --ignore-scripts
 cp "plugins/$slug/manifest.json" "$root/"
 if [[ $slug == editorv2 ]]; then
+  if [[ $platform == windows ]]; then cp plugins/editorv2/windows/Tabler-LICENSE "$root/"; fi
   NODE_OPTIONS=--max-old-space-size=6144 npm run build --prefix plugins/editorv2
   cp -R plugins/editorv2/dist/. "$root/ui/"
 else
