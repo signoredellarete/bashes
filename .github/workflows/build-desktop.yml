@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - fix/remote-editor-unsaved-changes
     tags:
       - v*
   workflow_dispatch:
