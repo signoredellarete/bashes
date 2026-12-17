@@ -59,7 +59,7 @@ Release checklist for Remote Editor:
   as prereleases. Verify the Linux installer and core update checker still
   resolve a core release.
 - The live official index is `plugins/catalog.json` in this repository. Clients
-  read it on Refresh (main for production, the v2 branch for previews). Add a
+  read it on Refresh (main for production, the matching Remote Editor branch for previews). Add a
   slug, display name and preview version there; use a trusted Actions run or
   plugin-specific push workflow for preview packages. Stable clients ignore
   those preview fields and resolve signed assets from the plugin's release tags.

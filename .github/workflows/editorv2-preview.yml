@@ -1,7 +1,7 @@
 name: Remote Editor packages
 on:
   push:
-    branches: [feature/v2-modular-architecture]
+    branches: ['fix/remote-editor-*', 'feature/remote-editor-*']
     tags: ['editorv2-v*']
     paths: ['plugins/editorv2/**', 'plugins/editor/**', 'internal/plugin/**', 'scripts/package-editor.sh', 'scripts/check-editor-package.mjs', '.github/workflows/editorv2-preview.yml']
   workflow_dispatch:

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"runtime"
 	"strconv"
 	"strings"
@@ -39,6 +40,9 @@ var network = &http.Client{Timeout: 90 * time.Second}
 // Preview offers are separately scoped to a trusted desktop build's run.
 //go:embed publisher.pub
 var releasePublicKey string
+
+// Only preview builds set this at link time. Stable builds always use main.
+var previewBranch string
 
 func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -147,8 +151,8 @@ func UpdateFor(ctx context.Context, id, installed, previewRun string) (string, e
 
 func online(ctx context.Context, previewRun, onlyID string) ([]Offer, error) {
 	ref := "main"
-	if previewRun != "" {
-		ref = "feature/v2-modular-architecture"
+	if previewRun != "" && previewBranch != "" {
+		ref = previewBranch
 	}
 	var index struct {
 		Schema  int
@@ -184,8 +188,8 @@ func online(ctx context.Context, previewRun, onlyID string) ([]Offer, error) {
 					SHA string `json:"head_sha"`
 				} `json:"workflow_runs"`
 			}
-			url := api + "/actions/workflows/" + entry.Workflow + ".yml/runs?branch=feature%2Fv2-modular-architecture&event=push&status=success&per_page=1"
-			if err := jsonPage(ctx, url, &runs); err != nil {
+			runsURL := api + "/actions/workflows/" + entry.Workflow + ".yml/runs?branch=" + url.QueryEscape(ref) + "&event=push&status=success&per_page=1"
+			if err := jsonPage(ctx, runsURL, &runs); err != nil {
 				return nil, err
 			}
 			if len(runs.Runs) == 0 {
