@@ -22,6 +22,10 @@ import (
 	"github.com/signoredellarete/bashes/internal/application"
 	"github.com/signoredellarete/bashes/internal/domain"
 	"github.com/signoredellarete/bashes/internal/remotessh"
+	"github.com/signoredellarete/bashes/internal/sshtunnel"
+	"github.com/signoredellarete/bashes/internal/termsession"
+	"github.com/signoredellarete/bashes/internal/transfer"
+	"github.com/signoredellarete/bashes/internal/webappruntime"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -642,11 +646,12 @@ func TestGetSSHKeyInventoryKeepsOtherSourcesWhenCustomSourceFails(t *testing.T) 
 	if err := os.WriteFile(invalidDirectory, []byte("file"), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(app.settingsPath()), 0o700); err != nil {
+	settingsPath := filepath.Join(filepath.Dir(app.dataPath), "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
 		t.Fatalf("MkdirAll(settings) error = %v", err)
 	}
 	settings := fmt.Sprintf("{\"customDirectory\":%q}\n", invalidDirectory)
-	if err := os.WriteFile(app.settingsPath(), []byte(settings), 0o600); err != nil {
+	if err := os.WriteFile(settingsPath, []byte(settings), 0o600); err != nil {
 		t.Fatalf("WriteFile(settings) error = %v", err)
 	}
 
@@ -797,29 +802,26 @@ func TestResourceIDsForDeleteIncludesNestedSubsystems(t *testing.T) {
 
 func TestStopSessionsForResourceOnlyStopsMatchingSessions(t *testing.T) {
 	app := NewApp(filepath.Join(t.TempDir(), "hosts.json"))
-	matching := newTestSSHSession("matching", "host-1")
-	other := newTestSSHSession("other", "host-2")
-	app.sessions[matching.id] = matching
-	app.sessions[other.id] = other
+	matchingShell := registerTestTerminalSession(t, app, "matching", "host-1")
+	registerTestTerminalSession(t, app, "other", "host-2")
 
 	app.stopSessionsForResource("host-1")
-	if _, exists := app.sessions[matching.id]; exists {
+	if len(app.sessions.IDsForResource("host-1")) != 0 {
 		t.Fatal("matching session still registered")
 	}
-	if _, exists := app.sessions[other.id]; !exists {
+	if got := app.sessions.IDsForResource("host-2"); len(got) != 1 || got[0] != "other" {
 		t.Fatal("unrelated session was removed")
 	}
-	if matching.shell.(*testTerminalShell).closeCount() != 1 {
-		t.Fatalf("matching shell close count = %d, want 1", matching.shell.(*testTerminalShell).closeCount())
+	if matchingShell.closeCount() != 1 {
+		t.Fatalf("matching shell close count = %d, want 1", matchingShell.closeCount())
 	}
-	_ = app.StopSSHSession(other.id)
+	_ = app.StopSSHSession("other")
 }
 
 func TestBeforeCloseDisablesEventsBeforeStoppingSessions(t *testing.T) {
 	app := NewApp(filepath.Join(t.TempDir(), "hosts.json"))
 	app.startup(context.Background())
-	session := newTestSSHSession("closing", "host-1")
-	app.sessions[session.id] = session
+	shell := registerTestTerminalSession(t, app, "closing", "host-1")
 
 	if prevent := app.beforeClose(context.Background()); prevent {
 		t.Fatal("beforeClose() prevented application shutdown")
@@ -827,17 +829,130 @@ func TestBeforeCloseDisablesEventsBeforeStoppingSessions(t *testing.T) {
 	if ctx := app.runtimeContext(); ctx != nil {
 		t.Fatal("runtime context remains available during shutdown")
 	}
-	if _, exists := app.sessions[session.id]; exists {
+	if len(app.sessions.IDs()) != 0 {
 		t.Fatal("session remains registered after shutdown")
 	}
-	if got := session.shell.(*testTerminalShell).closeCount(); got != 1 {
+	if got := shell.closeCount(); got != 1 {
 		t.Fatalf("shell close count = %d, want 1", got)
 	}
 
 	app.shutdown(context.Background())
-	if got := session.shell.(*testTerminalShell).closeCount(); got != 1 {
+	if got := shell.closeCount(); got != 1 {
 		t.Fatalf("idempotent shutdown close count = %d, want 1", got)
 	}
+}
+
+func TestDeleteResourceStopsOwnedNativeRuntimes(t *testing.T) {
+	app := NewApp(filepath.Join(t.TempDir(), "hosts.json"))
+	host, err := app.AddHost(applicationEndpoint("host", "10.0.0.1"))
+	if err != nil {
+		t.Fatalf("AddHost() error = %v", err)
+	}
+	shell := registerTestTerminalSession(t, app, "session-1", host.ID)
+	tunnelClient := &testRuntimeCloser{}
+	tunnelListener := &testRuntimeCloser{}
+	if _, err := app.tunnels.Register(sshtunnel.Options{
+		Info:   sshtunnel.Info{TunnelID: "tunnel-1", ResourceID: host.ID, Type: "socks"},
+		Client: tunnelClient, Listener: tunnelListener,
+		Serve: func(context.Context) error { return nil },
+	}); err != nil {
+		t.Fatalf("Register(tunnel) error = %v", err)
+	}
+	transferClosed := false
+	if err := app.transfers.Register(transfer.SessionOptions[*fileTransferSession]{
+		ID: "files-1", ResourceID: host.ID, Value: &fileTransferSession{},
+		Close: func(*fileTransferSession) { transferClosed = true },
+	}); err != nil {
+		t.Fatalf("Register(transfer) error = %v", err)
+	}
+
+	if err := app.DeleteResource(host.ID); err != nil {
+		t.Fatalf("DeleteResource() error = %v", err)
+	}
+	if shell.closeCount() != 1 || tunnelClient.closeCount() != 1 || tunnelListener.closeCount() != 1 || !transferClosed {
+		t.Fatalf("runtime cleanup = shell %d, client %d, listener %d, transfer %v",
+			shell.closeCount(), tunnelClient.closeCount(), tunnelListener.closeCount(), transferClosed)
+	}
+}
+
+func TestImportDatabaseStopsAllNativeRuntimes(t *testing.T) {
+	dir := t.TempDir()
+	source := NewApp(filepath.Join(dir, "source", "hosts.json"))
+	if _, err := source.AddHost(applicationEndpoint("replacement", "10.0.0.20")); err != nil {
+		t.Fatalf("AddHost(source) error = %v", err)
+	}
+	exportPath := filepath.Join(dir, "replacement.json")
+	if err := source.ExportDatabase(exportPath); err != nil {
+		t.Fatalf("ExportDatabase() error = %v", err)
+	}
+
+	target := NewApp(filepath.Join(dir, "target", "hosts.json"))
+	shell := registerTestTerminalSession(t, target, "session-1", "host-1")
+	tunnelClient := &testRuntimeCloser{}
+	tunnelListener := &testRuntimeCloser{}
+	if _, err := target.tunnels.Register(sshtunnel.Options{
+		Info:   sshtunnel.Info{TunnelID: "tunnel-1", ResourceID: "host-1", Type: "socks"},
+		Client: tunnelClient, Listener: tunnelListener,
+		Serve: func(context.Context) error { return nil },
+	}); err != nil {
+		t.Fatalf("Register(tunnel) error = %v", err)
+	}
+	transferClosed := false
+	if err := target.transfers.Register(transfer.SessionOptions[*fileTransferSession]{
+		ID: "files-1", ResourceID: "host-1", Value: &fileTransferSession{},
+		Close: func(*fileTransferSession) { transferClosed = true },
+	}); err != nil {
+		t.Fatalf("Register(transfer) error = %v", err)
+	}
+	runtimeContext, cancelRuntime := context.WithCancel(context.Background())
+	profileDir := filepath.Join(dir, "private-profile")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll(profile) error = %v", err)
+	}
+	webRuntime := &webAppRuntime{
+		id: "webapp-1", groupKey: "browser:profile", profileDir: profileDir,
+		private: true, ctx: runtimeContext, cancel: cancelRuntime,
+		info: WebAppRuntimeInfo{RuntimeID: "webapp-1", WebAppID: "app-1"},
+	}
+	if err := target.webAppRuntimes.Register(webappruntime.Options[*webAppRuntime]{
+		RuntimeID: webRuntime.id, GroupKey: webRuntime.groupKey, AppID: "app-1", Value: webRuntime,
+	}); err != nil {
+		t.Fatalf("Register(web app) error = %v", err)
+	}
+
+	if err := target.ImportDatabase(exportPath); err != nil {
+		t.Fatalf("ImportDatabase() error = %v", err)
+	}
+	if len(target.sessions.IDs()) != 0 || len(target.tunnels.IDs()) != 0 || len(target.transfers.IDs()) != 0 || len(target.webAppRuntimes.Values()) != 0 {
+		t.Fatal("database replacement left native runtimes registered")
+	}
+	if shell.closeCount() != 1 || tunnelClient.closeCount() != 1 || tunnelListener.closeCount() != 1 || !transferClosed {
+		t.Fatal("database replacement did not close all native resources")
+	}
+	if runtimeContext.Err() == nil {
+		t.Fatal("Web App runtime context was not canceled")
+	}
+	if _, err := os.Stat(profileDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private Web App profile still exists: %v", err)
+	}
+}
+
+type testRuntimeCloser struct {
+	mu     sync.Mutex
+	closed int
+}
+
+func (closer *testRuntimeCloser) Close() error {
+	closer.mu.Lock()
+	closer.closed++
+	closer.mu.Unlock()
+	return nil
+}
+
+func (closer *testRuntimeCloser) closeCount() int {
+	closer.mu.Lock()
+	defer closer.mu.Unlock()
+	return closer.closed
 }
 
 type testTerminalShell struct {
@@ -859,17 +974,18 @@ func (s *testTerminalShell) closeCount() int {
 	return s.closed
 }
 
-func newTestSSHSession(id, resourceID string) *sshSession {
+func registerTestTerminalSession(t *testing.T, app *App, id, resourceID string) *testTerminalShell {
+	t.Helper()
 	reader, writer := io.Pipe()
 	_ = reader.Close()
-	_, cancel := context.WithCancel(context.Background())
-	return &sshSession{
-		id:         id,
-		resourceID: resourceID,
-		shell:      &testTerminalShell{},
-		stdin:      writer,
-		cancel:     cancel,
+	shell := &testTerminalShell{}
+	if _, err := app.sessions.Register(termsession.Options{
+		ID: id, ResourceID: resourceID, Kind: termsession.KindLocal,
+		Shell: shell, Stdin: writer,
+	}); err != nil {
+		t.Fatalf("Register() error = %v", err)
 	}
+	return shell
 }
 
 func TestDataDirForOSUsesPlatformConventions(t *testing.T) {
@@ -952,68 +1068,6 @@ func TestHostsFilePathForOS(t *testing.T) {
 	}
 	if got := sshConfigPathForOS("windows", `C:\Users\Alice`); got != "" {
 		t.Fatalf("windows ssh config path = %q, want empty", got)
-	}
-}
-
-func TestParseHostsFileSkipsLocalAndImportsFirstAlias(t *testing.T) {
-	data := []byte(`
-127.0.0.1 localhost
-::1 localhost
-255.255.255.255 broadcasthost
-10.0.0.10 bastion bastion.local
-192.168.1.20 vm1 # comment
-fe80::1 link-local
-`)
-
-	entries := parseHostsFile(data)
-	if len(entries) != 2 {
-		t.Fatalf("parseHostsFile() returned %d entries: %+v", len(entries), entries)
-	}
-	if entries[0].IP != "10.0.0.10" || entries[0].Hostname != "bastion" {
-		t.Fatalf("first entry = %+v, want bastion", entries[0])
-	}
-	if entries[1].IP != "192.168.1.20" || entries[1].Hostname != "vm1" {
-		t.Fatalf("second entry = %+v, want vm1", entries[1])
-	}
-}
-
-func TestParseSimpleSSHConfigMatchesExplicitHostsOnly(t *testing.T) {
-	config := parseSimpleSSHConfig([]byte(`
-Host bastion bastion.local
-  HostName 10.0.0.10
-  User admin
-  Port 2202
-
-Host *.prod
-  User ignored
-
-Host vm1
-  User deploy
-  Port 2222
-
-Match host *
-  User ignored
-`))
-
-	if len(config) != 2 {
-		t.Fatalf("parseSimpleSSHConfig() returned %d entries: %+v", len(config), config)
-	}
-	match, ok := config.match(hostsFileEntry{IP: "10.0.0.10", Hostname: "bastion"})
-	if !ok {
-		t.Fatal("expected bastion match")
-	}
-	if match.user != "admin" || match.port != 2202 {
-		t.Fatalf("bastion match = %+v, want admin:2202", match)
-	}
-	match, ok = config.match(hostsFileEntry{IP: "192.168.1.20", Hostname: "vm1"})
-	if !ok {
-		t.Fatal("expected vm1 match")
-	}
-	if match.user != "deploy" || match.port != 2222 {
-		t.Fatalf("vm1 match = %+v, want deploy:2222", match)
-	}
-	if _, ok := config.match(hostsFileEntry{IP: "192.168.1.30", Hostname: "web.prod"}); ok {
-		t.Fatal("wildcard host should not match")
 	}
 }
 

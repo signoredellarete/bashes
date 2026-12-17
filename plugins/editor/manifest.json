@@ -1,0 +1,6 @@
+{
+  "schemaVersion":1,"id":"org.bashes.editor","name":"Editor","version":"0.2.0",
+  "apiVersion":1,"description":"Edit remote text files in a dedicated window.",
+  "permissions":["network.connect"],"capabilities":["remote-editor"],
+  "executables":{"darwin/amd64":"editor","darwin/arm64":"editor","linux/amd64":"editor","linux/arm64":"editor","windows/amd64":"editor.exe","windows/arm64":"editor.exe"}
+}

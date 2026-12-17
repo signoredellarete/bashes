@@ -10,13 +10,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pkg/sftp"
+	"github.com/signoredellarete/bashes/internal/desktop"
+	filetransfercore "github.com/signoredellarete/bashes/internal/filetransfer"
 	"github.com/signoredellarete/bashes/internal/remotessh"
+	"github.com/signoredellarete/bashes/internal/transfer"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -68,17 +70,26 @@ type FileTransferDeleteInput struct {
 }
 
 type FileTransferCopyInput struct {
-	SessionID string   `json:"sessionId"`
-	IDs       []string `json:"ids"`
-	TargetID  string   `json:"targetId"`
-	Move      bool     `json:"move"`
+	SessionID       string            `json:"sessionId"`
+	IDs             []string          `json:"ids"`
+	TargetID        string            `json:"targetId"`
+	Move            bool              `json:"move"`
+	ConflictActions map[string]string `json:"conflictActions,omitempty"`
 }
 
 type FileTransferUploadInput struct {
-	SessionID string   `json:"sessionId"`
-	Paths     []string `json:"paths"`
-	TargetID  string   `json:"targetId"`
-	Move      bool     `json:"move"`
+	SessionID       string            `json:"sessionId"`
+	Paths           []string          `json:"paths"`
+	TargetID        string            `json:"targetId"`
+	Move            bool              `json:"move"`
+	ConflictActions map[string]string `json:"conflictActions,omitempty"`
+}
+
+type FileTransferConflict struct {
+	SourceID string `json:"sourceId"`
+	TargetID string `json:"targetId"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
 }
 
 type FileTransferOpenInput struct {
@@ -86,23 +97,7 @@ type FileTransferOpenInput struct {
 	ID        string `json:"id"`
 }
 
-type FileTransferJobInfo struct {
-	JobID            string   `json:"jobId"`
-	SessionID        string   `json:"sessionId"`
-	ResourceID       string   `json:"resourceId"`
-	SourceIDs        []string `json:"sourceIds,omitempty"`
-	SourcePaths      []string `json:"sourcePaths,omitempty"`
-	TargetID         string   `json:"targetId"`
-	Move             bool     `json:"move"`
-	Status           string   `json:"status"`
-	TotalBytes       int64    `json:"totalBytes"`
-	TransferredBytes int64    `json:"transferredBytes"`
-	Current          string   `json:"current,omitempty"`
-	Error            string   `json:"error,omitempty"`
-	Operation        string   `json:"operation,omitempty"`
-	StartedAt        string   `json:"startedAt,omitempty"`
-	FinishedAt       string   `json:"finishedAt,omitempty"`
-}
+type FileTransferJobInfo = transfer.JobInfo
 
 type FileTransferCancelJobInput struct {
 	JobID string `json:"jobId"`
@@ -121,16 +116,8 @@ type fileTransferSession struct {
 	remoteHome string
 	client     *ssh.Client
 	sftp       *sftp.Client
+	now        func() time.Time
 	mu         sync.Mutex
-}
-
-type fileTransferJob struct {
-	mu       sync.Mutex
-	info     FileTransferJobInfo
-	cancel   context.CancelFunc
-	done     chan struct{}
-	lastEmit time.Time
-	openPath string
 }
 
 func (a *App) StartFileTransfer(input SSHSessionInput) (FileTransferSessionInfo, error) {
@@ -184,7 +171,8 @@ func (a *App) StartFileTransfer(input SSHSessionInput) (FileTransferSessionInfo,
 		remoteHome = remoteRoot
 	}
 
-	sessionID := fmt.Sprintf("files-%d", time.Now().UnixNano())
+	now := a.now()
+	sessionID := fmt.Sprintf("files-%d", now.UnixNano())
 	session := &fileTransferSession{
 		id:         sessionID,
 		resourceID: resource.ID,
@@ -194,11 +182,20 @@ func (a *App) StartFileTransfer(input SSHSessionInput) (FileTransferSessionInfo,
 		remoteHome: remoteHome,
 		client:     client,
 		sftp:       sftpClient,
+		now:        a.now,
 	}
 
-	a.mu.Lock()
-	a.transfers[sessionID] = session
-	a.mu.Unlock()
+	if err := a.transfers.Register(transfer.SessionOptions[*fileTransferSession]{
+		ID: sessionID, ResourceID: resource.ID, Value: session,
+		Close: func(value *fileTransferSession) {
+			_ = value.sftp.Close()
+			_ = value.client.Close()
+		},
+	}); err != nil {
+		_ = sftpClient.Close()
+		_ = client.Close()
+		return FileTransferSessionInfo{}, err
+	}
 
 	if auth := authPreferenceFromSessionInput(input); auth != nil && hasExplicitAuth(input) {
 		_ = a.service.SetResourceAuth(resource.ID, *auth)
@@ -212,22 +209,15 @@ func (a *App) CloseFileTransfer(sessionID string) error {
 	jobs := a.cancelFileTransferJobsForSession(sessionID)
 	for _, job := range jobs {
 		select {
-		case <-job.done:
+		case <-job.Done():
 		case <-time.After(3 * time.Second):
 		}
 	}
 
-	a.mu.Lock()
-	session := a.transfers[strings.TrimSpace(sessionID)]
-	delete(a.transfers, strings.TrimSpace(sessionID))
-	a.mu.Unlock()
-
-	if session == nil {
+	if !a.transfers.Stop(sessionID) {
 		a.deleteFileTransferJobsForSession(sessionID)
 		return nil
 	}
-	session.sftp.Close()
-	session.client.Close()
 	a.deleteFileTransferJobsForSession(sessionID)
 	return nil
 }
@@ -237,7 +227,8 @@ func (a *App) ListFileTransferFiles(input FileTransferListInput) ([]FileTransfer
 	if err != nil {
 		return nil, err
 	}
-	return session.list(input.ID)
+	entries, err := session.list(input.ID)
+	return entries, filetransfercore.PresentError(err)
 }
 
 func (a *App) CreateFileTransferItem(input FileTransferCreateInput) (FileTransferEntry, error) {
@@ -245,7 +236,8 @@ func (a *App) CreateFileTransferItem(input FileTransferCreateInput) (FileTransfe
 	if err != nil {
 		return FileTransferEntry{}, err
 	}
-	return session.create(input)
+	entry, err := session.create(input)
+	return entry, filetransfercore.PresentError(err)
 }
 
 func (a *App) RenameFileTransferItem(input FileTransferRenameInput) (FileTransferEntry, error) {
@@ -253,7 +245,8 @@ func (a *App) RenameFileTransferItem(input FileTransferRenameInput) (FileTransfe
 	if err != nil {
 		return FileTransferEntry{}, err
 	}
-	return session.rename(input)
+	entry, err := session.rename(input)
+	return entry, filetransfercore.PresentError(err)
 }
 
 func (a *App) DeleteFileTransferItems(input FileTransferDeleteInput) error {
@@ -263,10 +256,28 @@ func (a *App) DeleteFileTransferItems(input FileTransferDeleteInput) error {
 	}
 	for _, id := range input.IDs {
 		if err := session.remove(id); err != nil {
-			return err
+			return filetransfercore.PresentError(err)
 		}
 	}
 	return nil
+}
+
+func (a *App) CheckFileTransferCopyConflicts(input FileTransferCopyInput) ([]FileTransferConflict, error) {
+	session, err := a.fileTransfer(input.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	conflicts, err := session.copyConflicts(input)
+	return conflicts, filetransfercore.PresentError(err)
+}
+
+func (a *App) CheckFileTransferUploadConflicts(input FileTransferUploadInput) ([]FileTransferConflict, error) {
+	session, err := a.fileTransfer(input.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	conflicts, err := session.uploadConflicts(input)
+	return conflicts, filetransfercore.PresentError(err)
 }
 
 func (a *App) CopyFileTransferItems(input FileTransferCopyInput) error {
@@ -276,7 +287,7 @@ func (a *App) CopyFileTransferItems(input FileTransferCopyInput) error {
 	}
 	for _, id := range input.IDs {
 		if err := session.copy(id, input.TargetID, input.Move); err != nil {
-			return err
+			return filetransfercore.PresentError(err)
 		}
 	}
 	return nil
@@ -293,30 +304,26 @@ func (a *App) StartFileTransferCopyJob(input FileTransferCopyInput) (FileTransfe
 	if strings.TrimSpace(input.TargetID) == "" {
 		return FileTransferJobInfo{}, errors.New("transfer target is required")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &fileTransferJob{
-		cancel: cancel,
-		done:   make(chan struct{}),
-		info: FileTransferJobInfo{
-			JobID:      fmt.Sprintf("file-job-%d", time.Now().UnixNano()),
+	now := a.now()
+	job, ctx, err := a.transferJobs.Start(transfer.JobOptions{
+		Info: FileTransferJobInfo{
+			JobID:      fmt.Sprintf("file-job-%d", now.UnixNano()),
 			SessionID:  session.id,
 			ResourceID: session.resourceID,
 			SourceIDs:  append([]string(nil), input.IDs...),
 			TargetID:   input.TargetID,
 			Move:       input.Move,
 			Status:     "queued",
-			StartedAt:  time.Now().Format(time.RFC3339),
+			StartedAt:  now.Format(time.RFC3339),
 		},
-	}
-
-	if err := a.reserveFileTransferJob(job); err != nil {
-		cancel()
+	})
+	if err != nil {
 		return FileTransferJobInfo{}, err
 	}
 	a.emitFileTransferJob(job, true)
 
 	go a.runFileTransferCopyJob(ctx, session, job, input)
-	return job.snapshot(), nil
+	return job.Snapshot(), nil
 }
 
 func (a *App) StartFileTransferUploadJob(input FileTransferUploadInput) (FileTransferJobInfo, error) {
@@ -350,30 +357,26 @@ func (a *App) StartFileTransferUploadJob(input FileTransferUploadInput) (FileTra
 		return FileTransferJobInfo{}, errors.New("no valid local files selected for upload")
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &fileTransferJob{
-		cancel: cancel,
-		done:   make(chan struct{}),
-		info: FileTransferJobInfo{
-			JobID:       fmt.Sprintf("file-job-%d", time.Now().UnixNano()),
+	now := a.now()
+	job, ctx, err := a.transferJobs.Start(transfer.JobOptions{
+		Info: FileTransferJobInfo{
+			JobID:       fmt.Sprintf("file-job-%d", now.UnixNano()),
 			SessionID:   session.id,
 			ResourceID:  session.resourceID,
 			SourcePaths: paths,
 			TargetID:    input.TargetID,
 			Move:        input.Move,
 			Status:      "queued",
-			StartedAt:   time.Now().Format(time.RFC3339),
+			StartedAt:   now.Format(time.RFC3339),
 		},
-	}
-
-	if err := a.reserveFileTransferJob(job); err != nil {
-		cancel()
+	})
+	if err != nil {
 		return FileTransferJobInfo{}, err
 	}
 	a.emitFileTransferJob(job, true)
 
 	go a.runFileTransferUploadJob(ctx, session, job, paths, input)
-	return job.snapshot(), nil
+	return job.Snapshot(), nil
 }
 
 func (a *App) StartFileTransferOpenJob(input FileTransferOpenInput) (FileTransferJobInfo, error) {
@@ -393,7 +396,11 @@ func (a *App) StartFileTransferOpenJob(input FileTransferOpenInput) (FileTransfe
 	}
 
 	session.mu.Lock()
-	info, err := session.stat(scope, rel)
+	err = session.validateTransferSourcePath(scope, rel)
+	var info fs.FileInfo
+	if err == nil {
+		info, err = session.lstat(scope, rel)
+	}
 	var localPath string
 	if err == nil && scope == "local" {
 		localPath, err = session.localPath(rel)
@@ -413,125 +420,62 @@ func (a *App) StartFileTransferOpenJob(input FileTransferOpenInput) (FileTransfe
 		return FileTransferJobInfo{Operation: "open", Status: "completed", Current: input.ID}, nil
 	}
 
-	jobID := fmt.Sprintf("file-open-%d", time.Now().UnixNano())
+	now := a.now()
+	jobID := fmt.Sprintf("file-open-%d", now.UnixNano())
 	openPath := filepath.Join(a.openFileCacheDir, jobID, cacheFileName(rel))
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &fileTransferJob{
-		cancel:   cancel,
-		done:     make(chan struct{}),
-		openPath: openPath,
-		info: FileTransferJobInfo{
+	job, ctx, err := a.transferJobs.Start(transfer.JobOptions{
+		OpenPath: openPath,
+		Info: FileTransferJobInfo{
 			JobID:      jobID,
 			SessionID:  session.id,
 			ResourceID: session.resourceID,
 			SourceIDs:  []string{input.ID},
 			Status:     "queued",
 			Operation:  "open",
-			StartedAt:  time.Now().Format(time.RFC3339),
+			StartedAt:  now.Format(time.RFC3339),
 		},
-	}
-	if err := a.reserveFileTransferJob(job); err != nil {
-		cancel()
+	})
+	if err != nil {
 		return FileTransferJobInfo{}, err
 	}
 	_ = pruneOpenFileCache(a.openFileCacheDir, openFileCacheRetention)
 	a.emitFileTransferJob(job, true)
 
 	go a.runFileTransferOpenJob(ctx, session, job, rel)
-	return job.snapshot(), nil
+	return job.Snapshot(), nil
 }
 
 func (a *App) ListFileTransferJobs(sessionID string) ([]FileTransferJobInfo, error) {
-	sessionID = strings.TrimSpace(sessionID)
-	out := []FileTransferJobInfo{}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, job := range a.transferJobs {
-		info := job.snapshot()
-		if info.SessionID == sessionID {
-			out = append(out, info)
-		}
-	}
-	return out, nil
+	return a.transferJobs.InfosForSession(sessionID), nil
 }
 
 func (a *App) CancelFileTransferJob(input FileTransferCancelJobInput) error {
-	a.mu.Lock()
-	job := a.transferJobs[strings.TrimSpace(input.JobID)]
-	a.mu.Unlock()
-	if job == nil {
-		return nil
-	}
-	job.cancel()
+	a.transferJobs.Cancel(input.JobID)
 	return nil
 }
 
 func (a *App) DismissFileTransferJob(input FileTransferDismissJobInput) error {
-	jobID := strings.TrimSpace(input.JobID)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	job := a.transferJobs[jobID]
-	if job == nil {
-		return nil
-	}
-	if isActiveFileTransferJob(job.snapshot().Status) {
-		return errors.New("cannot dismiss an active file transfer")
-	}
-	delete(a.transferJobs, jobID)
-	return nil
+	return a.transferJobs.Dismiss(input.JobID)
 }
 
 func (a *App) fileTransfer(sessionID string) (*fileTransferSession, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	session := a.transfers[strings.TrimSpace(sessionID)]
-	if session == nil {
+	session, found := a.transfers.Get(sessionID)
+	if !found {
 		return nil, fmt.Errorf("file transfer session %q not found", sessionID)
 	}
 	return session, nil
 }
 
-func (a *App) reserveFileTransferJob(job *fileTransferJob) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, existing := range a.transferJobs {
-		info := existing.snapshot()
-		if info.ResourceID == job.info.ResourceID && isActiveFileTransferJob(info.Status) {
-			return fmt.Errorf("a file transfer is already running for %s", job.info.ResourceID)
-		}
-	}
-	a.transferJobs[job.info.JobID] = job
-	return nil
-}
-
-func (a *App) cancelFileTransferJobsForSession(sessionID string) []*fileTransferJob {
-	a.mu.Lock()
-	jobs := make([]*fileTransferJob, 0)
-	for _, job := range a.transferJobs {
-		if job.snapshot().SessionID == sessionID {
-			jobs = append(jobs, job)
-		}
-	}
-	a.mu.Unlock()
-
-	for _, job := range jobs {
-		job.cancel()
-	}
-	return jobs
+func (a *App) cancelFileTransferJobsForSession(sessionID string) []*transfer.Job {
+	return a.transferJobs.CancelForSession(sessionID)
 }
 
 func (a *App) deleteFileTransferJobsForSession(sessionID string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for id, job := range a.transferJobs {
-		if job.snapshot().SessionID == sessionID {
-			delete(a.transferJobs, id)
-		}
-	}
+	a.transferJobs.DeleteForSession(sessionID)
 }
 
-func (a *App) runFileTransferCopyJob(ctx context.Context, session *fileTransferSession, job *fileTransferJob, input FileTransferCopyInput) {
-	job.update(func(info *FileTransferJobInfo) {
+func (a *App) runFileTransferCopyJob(ctx context.Context, session *fileTransferSession, job *transfer.Job, input FileTransferCopyInput) {
+	job.Update(func(info *FileTransferJobInfo) {
 		info.Status = "running"
 	})
 	a.emitFileTransferJob(job, true)
@@ -542,8 +486,8 @@ func (a *App) runFileTransferCopyJob(ctx context.Context, session *fileTransferS
 	a.finishFileTransferJob(job, err)
 }
 
-func (a *App) runFileTransferUploadJob(ctx context.Context, session *fileTransferSession, job *fileTransferJob, sourcePaths []string, input FileTransferUploadInput) {
-	job.update(func(info *FileTransferJobInfo) {
+func (a *App) runFileTransferUploadJob(ctx context.Context, session *fileTransferSession, job *transfer.Job, sourcePaths []string, input FileTransferUploadInput) {
+	job.Update(func(info *FileTransferJobInfo) {
 		info.Status = "running"
 	})
 	a.emitFileTransferJob(job, true)
@@ -554,111 +498,41 @@ func (a *App) runFileTransferUploadJob(ctx context.Context, session *fileTransfe
 	a.finishFileTransferJob(job, err)
 }
 
-func (a *App) runFileTransferOpenJob(ctx context.Context, session *fileTransferSession, job *fileTransferJob, remoteRel string) {
-	job.update(func(info *FileTransferJobInfo) {
+func (a *App) runFileTransferOpenJob(ctx context.Context, session *fileTransferSession, job *transfer.Job, remoteRel string) {
+	job.Update(func(info *FileTransferJobInfo) {
 		info.Status = "running"
 		info.Current = transferID("remote", remoteRel)
 	})
 	a.emitFileTransferJob(job, true)
 
-	err := session.downloadRemoteFileWithProgress(ctx, job, remoteRel, job.openPath, func(force bool) {
+	openPath := job.OpenPath()
+	err := session.downloadRemoteFileWithProgress(ctx, job, remoteRel, openPath, func(force bool) {
 		a.emitFileTransferJob(job, force)
 	})
 	if err == nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			err = ctxErr
-		} else if openErr := a.openFile(job.openPath); openErr != nil {
+		} else if openErr := a.openFile(openPath); openErr != nil {
 			err = fmt.Errorf("open file with default application: %w", openErr)
 		}
 	}
 	if err != nil {
-		_ = os.RemoveAll(filepath.Dir(job.openPath))
+		_ = os.RemoveAll(filepath.Dir(openPath))
 	}
 	a.finishFileTransferJob(job, err)
 }
 
-func (a *App) finishFileTransferJob(job *fileTransferJob, err error) {
-	defer close(job.done)
-	job.update(func(info *FileTransferJobInfo) {
-		info.FinishedAt = time.Now().Format(time.RFC3339)
-		switch {
-		case err == nil && info.Status != "canceled":
-			info.Status = "completed"
-			info.Error = ""
-		case errors.Is(err, context.Canceled) || info.Status == "canceled":
-			info.Status = "canceled"
-			if info.Error == "" {
-				info.Error = "Transfer canceled."
-			}
-		default:
-			info.Status = "failed"
-			info.Error = err.Error()
-		}
-	})
+func (a *App) finishFileTransferJob(job *transfer.Job, err error) {
+	job.Finish(filetransfercore.PresentError(err))
 	a.emitFileTransferJob(job, true)
-	a.pruneFinishedFileTransferJobs(job.snapshot().ResourceID, 16)
+	a.transferJobs.PruneFinished(job.Snapshot().SessionID, 16)
 }
 
-func (a *App) pruneFinishedFileTransferJobs(resourceID string, keep int) {
-	type retainedJob struct {
-		id       string
-		finished string
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	finished := make([]retainedJob, 0)
-	for id, job := range a.transferJobs {
-		info := job.snapshot()
-		if info.ResourceID == resourceID && !isActiveFileTransferJob(info.Status) {
-			finished = append(finished, retainedJob{id: id, finished: info.FinishedAt})
-		}
-	}
-	sort.Slice(finished, func(i, j int) bool {
-		return finished[i].finished > finished[j].finished
-	})
-	if keep < 0 || len(finished) <= keep {
+func (a *App) emitFileTransferJob(job *transfer.Job, force bool) {
+	if !force && !job.ShouldEmitProgress() {
 		return
 	}
-	for _, item := range finished[keep:] {
-		delete(a.transferJobs, item.id)
-	}
-}
-
-func (a *App) emitFileTransferJob(job *fileTransferJob, force bool) {
-	if !force && !job.shouldEmitProgress() {
-		return
-	}
-	a.emitData("file-transfer:job", job.snapshot())
-}
-
-func isActiveFileTransferJob(status string) bool {
-	return status == "queued" || status == "running"
-}
-
-func (j *fileTransferJob) snapshot() FileTransferJobInfo {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	info := j.info
-	info.SourceIDs = append([]string(nil), j.info.SourceIDs...)
-	info.SourcePaths = append([]string(nil), j.info.SourcePaths...)
-	return info
-}
-
-func (j *fileTransferJob) update(fn func(*FileTransferJobInfo)) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	fn(&j.info)
-}
-
-func (j *fileTransferJob) shouldEmitProgress() bool {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	now := time.Now()
-	if now.Sub(j.lastEmit) < 250*time.Millisecond {
-		return false
-	}
-	j.lastEmit = now
-	return true
+	a.emitData(desktop.EventFileTransferJob, job.Snapshot())
 }
 
 func (s *fileTransferSession) info() FileTransferSessionInfo {
@@ -740,12 +614,12 @@ func (s *fileTransferSession) create(input FileTransferCreateInput) (FileTransfe
 
 	switch parentScope {
 	case "local":
-		target, err := s.localPath(rel)
+		target, err := s.localPathNoFollow(rel)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
 		if itemType == "folder" {
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := os.Mkdir(target, 0o755); err != nil {
 				return FileTransferEntry{}, err
 			}
 		} else {
@@ -753,18 +627,18 @@ func (s *fileTransferSession) create(input FileTransferCreateInput) (FileTransfe
 				return FileTransferEntry{}, err
 			}
 		}
-		info, err := os.Stat(target)
+		info, err := os.Lstat(target)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
 		return entryFromInfo(parentScope, rel, info), nil
 	case "remote":
-		target, err := s.remotePath(rel)
+		target, err := s.remotePathNoFollow(rel)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
 		if itemType == "folder" {
-			if err := s.sftp.MkdirAll(target); err != nil {
+			if err := s.sftp.Mkdir(target); err != nil {
 				return FileTransferEntry{}, err
 			}
 		} else {
@@ -772,7 +646,7 @@ func (s *fileTransferSession) create(input FileTransferCreateInput) (FileTransfe
 				return FileTransferEntry{}, err
 			}
 		}
-		info, err := s.sftp.Stat(target)
+		info, err := s.sftp.Lstat(target)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
@@ -802,11 +676,11 @@ func (s *fileTransferSession) rename(input FileTransferRenameInput) (FileTransfe
 
 	switch scope {
 	case "local":
-		oldPath, err := s.localPath(rel)
+		oldPath, err := s.localPathNoFollow(rel)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
-		newPath, err := s.localPath(newRel)
+		newPath, err := s.localPathNoFollow(newRel)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
@@ -819,11 +693,11 @@ func (s *fileTransferSession) rename(input FileTransferRenameInput) (FileTransfe
 		}
 		return entryFromInfo(scope, newRel, info), nil
 	case "remote":
-		oldPath, err := s.remotePath(rel)
+		oldPath, err := s.remotePathNoFollow(rel)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
-		newPath, err := s.remotePath(newRel)
+		newPath, err := s.remotePathNoFollow(newRel)
 		if err != nil {
 			return FileTransferEntry{}, err
 		}
@@ -854,20 +728,140 @@ func (s *fileTransferSession) remove(id string) error {
 
 	switch scope {
 	case "local":
-		target, err := s.localPath(rel)
+		target, err := s.localPathNoFollow(rel)
 		if err != nil {
 			return err
 		}
 		return os.RemoveAll(target)
 	case "remote":
-		target, err := s.remotePath(rel)
+		target, err := s.remotePathNoFollow(rel)
 		if err != nil {
 			return err
 		}
-		return s.removeRemote(target)
+		return s.removeRemote(target, filetransfercore.NewDefaultTraversal(), 0)
 	default:
 		return fmt.Errorf("unsupported file transfer scope %q", scope)
 	}
+}
+
+type fileTransferCopyPlan struct {
+	sourceID    string
+	sourceScope string
+	sourceRel   string
+	targetScope string
+	targetRel   string
+	size        int64
+}
+
+func fileTransferCopyPlans(input FileTransferCopyInput) ([]fileTransferCopyPlan, error) {
+	targetScope, targetRel, err := parseTransferID(input.TargetID)
+	if err != nil {
+		return nil, err
+	}
+
+	plans := make([]fileTransferCopyPlan, 0, len(input.IDs))
+	for _, sourceID := range input.IDs {
+		sourceScope, sourceRel, err := parseTransferID(sourceID)
+		if err != nil {
+			return nil, err
+		}
+		if sourceRel == "" {
+			return nil, errors.New("cannot transfer file transfer root")
+		}
+		plan := fileTransferCopyPlan{
+			sourceID:    sourceID,
+			sourceScope: sourceScope,
+			sourceRel:   sourceRel,
+			targetScope: targetScope,
+			targetRel:   path.Join(targetRel, path.Base(sourceRel)),
+		}
+		if err := validateCopyDestination(plan.sourceScope, plan.sourceRel, plan.targetScope, plan.targetRel); err != nil {
+			return nil, err
+		}
+		plans = append(plans, plan)
+	}
+	return plans, nil
+}
+
+func (s *fileTransferSession) copyConflicts(input FileTransferCopyInput) ([]FileTransferConflict, error) {
+	plans, err := fileTransferCopyPlans(input)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conflicts := make([]FileTransferConflict, 0)
+	for _, plan := range plans {
+		if err := s.validateTransferSourcePath(plan.sourceScope, plan.sourceRel); err != nil {
+			return nil, err
+		}
+		exists, err := s.pathExists(plan.targetScope, plan.targetRel)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		info, err := s.lstat(plan.sourceScope, plan.sourceRel)
+		if err != nil {
+			return nil, err
+		}
+		itemType := "file"
+		if info.IsDir() {
+			itemType = "folder"
+		}
+		conflicts = append(conflicts, FileTransferConflict{
+			SourceID: plan.sourceID,
+			TargetID: transferID(plan.targetScope, plan.targetRel),
+			Name:     path.Base(plan.targetRel),
+			Type:     itemType,
+		})
+	}
+	return conflicts, nil
+}
+
+func (s *fileTransferSession) uploadConflicts(input FileTransferUploadInput) ([]FileTransferConflict, error) {
+	targetScope, targetRel, err := parseTransferID(input.TargetID)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conflicts := make([]FileTransferConflict, 0)
+	for _, sourcePath := range input.Paths {
+		sourcePath = strings.TrimSpace(sourcePath)
+		if sourcePath == "" {
+			continue
+		}
+		info, err := os.Lstat(sourcePath)
+		if err != nil {
+			return nil, err
+		}
+		if err := filetransfercore.ValidateTransferMode(sourcePath, info.Mode()); err != nil {
+			return nil, err
+		}
+		targetRelPath := path.Join(targetRel, filepath.Base(sourcePath))
+		exists, err := s.pathExists(targetScope, targetRelPath)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		itemType := "file"
+		if info.IsDir() {
+			itemType = "folder"
+		}
+		conflicts = append(conflicts, FileTransferConflict{
+			SourceID: sourcePath,
+			TargetID: transferID(targetScope, targetRelPath),
+			Name:     filepath.Base(sourcePath),
+			Type:     itemType,
+		})
+	}
+	return conflicts, nil
 }
 
 func (s *fileTransferSession) copy(sourceID string, targetID string, move bool) error {
@@ -901,65 +895,51 @@ func (s *fileTransferSession) copy(sourceID string, targetID string, move bool) 
 	return nil
 }
 
-func (s *fileTransferSession) copyJob(ctx context.Context, job *fileTransferJob, input FileTransferCopyInput, emit func(bool)) error {
-	targetScope, targetRel, err := parseTransferID(input.TargetID)
+func (s *fileTransferSession) copyJob(ctx context.Context, job *transfer.Job, input FileTransferCopyInput, emit func(bool)) error {
+	plans, err := fileTransferCopyPlans(input)
 	if err != nil {
 		return err
-	}
-
-	type plannedCopy struct {
-		sourceID    string
-		sourceScope string
-		sourceRel   string
-		targetScope string
-		targetRel   string
-	}
-
-	plans := make([]plannedCopy, 0, len(input.IDs))
-	for _, sourceID := range input.IDs {
-		sourceScope, sourceRel, err := parseTransferID(sourceID)
-		if err != nil {
-			return err
-		}
-		if sourceRel == "" {
-			return errors.New("cannot transfer file transfer root")
-		}
-		plans = append(plans, plannedCopy{
-			sourceID:    sourceID,
-			sourceScope: sourceScope,
-			sourceRel:   sourceRel,
-			targetScope: targetScope,
-			targetRel:   path.Join(targetRel, path.Base(sourceRel)),
-		})
-	}
-	for _, plan := range plans {
-		if err := validateCopyDestination(plan.sourceScope, plan.sourceRel, plan.targetScope, plan.targetRel); err != nil {
-			return err
-		}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var total int64
-	for _, plan := range plans {
-		size, err := s.transferSizeUnlocked(plan.sourceScope, plan.sourceRel)
+	sizeTraversal := filetransfercore.NewDefaultTraversal()
+	for index := range plans {
+		if err := s.validateTransferSourcePath(plans[index].sourceScope, plans[index].sourceRel); err != nil {
+			return err
+		}
+		size, err := s.transferSizeUnlockedAt(plans[index].sourceScope, plans[index].sourceRel, sizeTraversal, 0)
 		if err != nil {
 			return err
 		}
+		plans[index].size = size
 		total += size
 	}
-	job.update(func(info *FileTransferJobInfo) {
+	job.Update(func(info *FileTransferJobInfo) {
 		info.TotalBytes = total
 	})
 	emit(true)
 
+	copyTraversal := filetransfercore.NewDefaultTraversal()
 	for _, plan := range plans {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.copyItemAtomicWithProgress(ctx, job, plan.sourceScope, plan.sourceRel, plan.targetScope, plan.targetRel, emit); err != nil {
+		copied, err := s.copyItemAtomicWithProgress(
+			ctx, job, plan.sourceScope, plan.sourceRel, plan.targetScope, plan.targetRel,
+			conflictAction(input.ConflictActions, plan.targetScope, plan.targetRel), copyTraversal, emit,
+		)
+		if err != nil {
 			return err
+		}
+		if !copied {
+			job.Update(func(info *FileTransferJobInfo) {
+				info.TotalBytes -= plan.size
+			})
+			emit(true)
+			continue
 		}
 		if input.Move {
 			if err := s.removeUnlocked(plan.sourceScope, plan.sourceRel); err != nil {
@@ -970,7 +950,7 @@ func (s *fileTransferSession) copyJob(ctx context.Context, job *fileTransferJob,
 	return nil
 }
 
-func (s *fileTransferSession) uploadJob(ctx context.Context, job *fileTransferJob, sourcePaths []string, input FileTransferUploadInput, emit func(bool)) error {
+func (s *fileTransferSession) uploadJob(ctx context.Context, job *transfer.Job, sourcePaths []string, input FileTransferUploadInput, emit func(bool)) error {
 	targetScope, targetRel, err := parseTransferID(input.TargetID)
 	if err != nil {
 		return err
@@ -980,25 +960,40 @@ func (s *fileTransferSession) uploadJob(ctx context.Context, job *fileTransferJo
 	defer s.mu.Unlock()
 
 	var total int64
+	sizes := make(map[string]int64, len(sourcePaths))
+	sizeTraversal := filetransfercore.NewDefaultTraversal()
 	for _, sourcePath := range sourcePaths {
-		size, err := localAbsoluteTransferSize(sourcePath)
+		size, err := localAbsoluteTransferSizeAt(sourcePath, sizeTraversal, 0)
 		if err != nil {
 			return err
 		}
+		sizes[sourcePath] = size
 		total += size
 	}
-	job.update(func(info *FileTransferJobInfo) {
+	job.Update(func(info *FileTransferJobInfo) {
 		info.TotalBytes = total
 	})
 	emit(true)
 
+	copyTraversal := filetransfercore.NewDefaultTraversal()
 	for _, sourcePath := range sourcePaths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		name := filepath.Base(sourcePath)
-		if err := s.copyAbsoluteLocalAtomicWithProgress(ctx, job, sourcePath, targetScope, path.Join(targetRel, name), emit); err != nil {
+		targetRelPath := path.Join(targetRel, name)
+		copied, err := s.copyAbsoluteLocalAtomicWithProgress(
+			ctx, job, sourcePath, targetScope, targetRelPath,
+			conflictAction(input.ConflictActions, targetScope, targetRelPath), copyTraversal, emit,
+		)
+		if err != nil {
 			return err
+		}
+		if !copied {
+			job.Update(func(info *FileTransferJobInfo) {
+				info.TotalBytes -= sizes[sourcePath]
+			})
+			emit(true)
 		}
 	}
 	return nil
@@ -1013,30 +1008,45 @@ func (s *fileTransferSession) copyItemAtomic(ctx context.Context, sourceScope, s
 	})
 }
 
-func (s *fileTransferSession) copyItemAtomicWithProgress(ctx context.Context, job *fileTransferJob, sourceScope, sourceRel, targetScope, targetRel string, emit func(bool)) error {
-	return s.withAtomicDestination(targetScope, targetRel, func(tempRel string) error {
-		return s.copyUnlockedWithProgress(ctx, job, sourceScope, sourceRel, targetScope, tempRel, emit)
+func (s *fileTransferSession) copyItemAtomicWithProgress(ctx context.Context, job *transfer.Job, sourceScope, sourceRel, targetScope, targetRel, action string, traversal *filetransfercore.Traversal, emit func(bool)) (bool, error) {
+	return s.withAtomicDestinationPolicy(targetScope, targetRel, action, func(tempRel string) error {
+		return s.copyUnlockedWithProgress(ctx, job, sourceScope, sourceRel, targetScope, tempRel, traversal, 0, emit)
 	})
 }
 
-func (s *fileTransferSession) copyAbsoluteLocalAtomicWithProgress(ctx context.Context, job *fileTransferJob, sourcePath, targetScope, targetRel string, emit func(bool)) error {
-	return s.withAtomicDestination(targetScope, targetRel, func(tempRel string) error {
-		return s.copyAbsoluteLocalWithProgress(ctx, job, sourcePath, targetScope, tempRel, emit)
+func (s *fileTransferSession) copyAbsoluteLocalAtomicWithProgress(ctx context.Context, job *transfer.Job, sourcePath, targetScope, targetRel, action string, traversal *filetransfercore.Traversal, emit func(bool)) (bool, error) {
+	return s.withAtomicDestinationPolicy(targetScope, targetRel, action, func(tempRel string) error {
+		return s.copyAbsoluteLocalWithProgress(ctx, job, sourcePath, targetScope, tempRel, traversal, 0, emit)
 	})
 }
 
 func (s *fileTransferSession) withAtomicDestination(scope, targetRel string, write func(tempRel string) error) error {
+	_, err := s.withAtomicDestinationPolicy(scope, targetRel, "", write)
+	return err
+}
+
+func (s *fileTransferSession) withAtomicDestinationPolicy(scope, targetRel, action string, write func(tempRel string) error) (bool, error) {
 	exists, err := s.pathExists(scope, targetRel)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if exists {
-		return fmt.Errorf("destination already exists: %s", transferID(scope, targetRel))
+		switch action {
+		case "skip":
+			return false, nil
+		case "overwrite":
+		default:
+			return false, fmt.Errorf("destination already exists: %s", transferID(scope, targetRel))
+		}
 	}
 
+	now := s.now
+	if now == nil {
+		now = time.Now
+	}
 	tempRel := path.Join(
 		path.Dir(targetRel),
-		fmt.Sprintf(".%s.bashes-partial-%d", path.Base(targetRel), time.Now().UnixNano()),
+		fmt.Sprintf(".%s.bashes-partial-%d", path.Base(targetRel), now().UnixNano()),
 	)
 	committed := false
 	defer func() {
@@ -1046,24 +1056,61 @@ func (s *fileTransferSession) withAtomicDestination(scope, targetRel string, wri
 	}()
 
 	if err := write(tempRel); err != nil {
-		return err
+		return false, err
 	}
 	exists, err = s.pathExists(scope, targetRel)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if exists {
-		return fmt.Errorf("destination appeared during transfer: %s", transferID(scope, targetRel))
+		switch action {
+		case "skip":
+			return false, nil
+		case "overwrite":
+			if err := s.replacePath(scope, tempRel, targetRel); err != nil {
+				return false, err
+			}
+			committed = true
+			return true, nil
+		default:
+			return false, fmt.Errorf("destination appeared during transfer: %s", transferID(scope, targetRel))
+		}
 	}
 	if err := s.renamePath(scope, tempRel, targetRel); err != nil {
-		return err
+		return false, err
 	}
 	committed = true
-	return nil
+	return true, nil
+}
+
+func (s *fileTransferSession) replacePath(scope, temporaryRel, targetRel string) error {
+	now := s.now
+	if now == nil {
+		now = time.Now
+	}
+	backupRel := path.Join(
+		path.Dir(targetRel),
+		fmt.Sprintf(".%s.bashes-replaced-%d", path.Base(targetRel), now().UnixNano()),
+	)
+	return filetransfercore.ReplaceWithBackup(
+		temporaryRel,
+		targetRel,
+		backupRel,
+		func(oldRel, newRel string) error { return s.renamePath(scope, oldRel, newRel) },
+		func(rel string) error { return s.removeUnlocked(scope, rel) },
+	)
+}
+
+func conflictAction(actions map[string]string, scope, targetRel string) string {
+	action := strings.ToLower(strings.TrimSpace(actions[transferID(scope, targetRel)]))
+	if action == "overwrite" || action == "skip" {
+		return action
+	}
+	return ""
 }
 
 func (s *fileTransferSession) pathExists(scope, rel string) (bool, error) {
-	_, err := s.stat(scope, rel)
+	_, err := s.lstat(scope, rel)
 	if err == nil {
 		return true, nil
 	}
@@ -1076,21 +1123,21 @@ func (s *fileTransferSession) pathExists(scope, rel string) (bool, error) {
 func (s *fileTransferSession) renamePath(scope, oldRel, newRel string) error {
 	switch scope {
 	case "local":
-		oldPath, err := s.localPath(oldRel)
+		oldPath, err := s.localPathNoFollow(oldRel)
 		if err != nil {
 			return err
 		}
-		newPath, err := s.localPath(newRel)
+		newPath, err := s.localPathNoFollow(newRel)
 		if err != nil {
 			return err
 		}
 		return os.Rename(oldPath, newPath)
 	case "remote":
-		oldPath, err := s.remotePath(oldRel)
+		oldPath, err := s.remotePathNoFollow(oldRel)
 		if err != nil {
 			return err
 		}
-		newPath, err := s.remotePath(newRel)
+		newPath, err := s.remotePathNoFollow(newRel)
 		if err != nil {
 			return err
 		}
@@ -1101,11 +1148,24 @@ func (s *fileTransferSession) renamePath(scope, oldRel, newRel string) error {
 }
 
 func (s *fileTransferSession) copyUnlocked(sourceScope, sourceRel, targetScope, targetRel string) error {
-	sourceIsDir, err := s.isDir(sourceScope, sourceRel)
+	if err := s.validateTransferSourcePath(sourceScope, sourceRel); err != nil {
+		return err
+	}
+	return s.copyUnlockedAt(sourceScope, sourceRel, targetScope, targetRel, filetransfercore.NewDefaultTraversal(), 0)
+}
+
+func (s *fileTransferSession) copyUnlockedAt(sourceScope, sourceRel, targetScope, targetRel string, traversal *filetransfercore.Traversal, depth int) error {
+	info, err := s.lstat(sourceScope, sourceRel)
 	if err != nil {
 		return err
 	}
-	if sourceIsDir {
+	if err := traversal.Visit(depth, transferID(sourceScope, sourceRel)); err != nil {
+		return err
+	}
+	if err := filetransfercore.ValidateTransferMode(transferID(sourceScope, sourceRel), info.Mode()); err != nil {
+		return err
+	}
+	if info.IsDir() {
 		if err := s.mkdir(targetScope, targetRel); err != nil {
 			return err
 		}
@@ -1118,7 +1178,7 @@ func (s *fileTransferSession) copyUnlocked(sourceScope, sourceRel, targetScope, 
 			if err != nil {
 				return err
 			}
-			if err := s.copyUnlocked(sourceScope, childRel, targetScope, path.Join(targetRel, path.Base(childRel))); err != nil {
+			if err := s.copyUnlockedAt(sourceScope, childRel, targetScope, path.Join(targetRel, path.Base(childRel)), traversal, depth+1); err != nil {
 				return err
 			}
 		}
@@ -1139,21 +1199,27 @@ func (s *fileTransferSession) copyUnlocked(sourceScope, sourceRel, targetScope, 
 	return err
 }
 
-func (s *fileTransferSession) copyUnlockedWithProgress(ctx context.Context, job *fileTransferJob, sourceScope, sourceRel, targetScope, targetRel string, emit func(bool)) error {
+func (s *fileTransferSession) copyUnlockedWithProgress(ctx context.Context, job *transfer.Job, sourceScope, sourceRel, targetScope, targetRel string, traversal *filetransfercore.Traversal, depth int, emit func(bool)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	sourceIsDir, err := s.isDir(sourceScope, sourceRel)
+	info, err := s.lstat(sourceScope, sourceRel)
 	if err != nil {
 		return err
 	}
-	job.update(func(info *FileTransferJobInfo) {
+	if err := traversal.Visit(depth, transferID(sourceScope, sourceRel)); err != nil {
+		return err
+	}
+	if err := filetransfercore.ValidateTransferMode(transferID(sourceScope, sourceRel), info.Mode()); err != nil {
+		return err
+	}
+	job.Update(func(info *FileTransferJobInfo) {
 		info.Current = transferID(sourceScope, sourceRel)
 	})
 	emit(false)
 
-	if sourceIsDir {
+	if info.IsDir() {
 		if err := s.mkdir(targetScope, targetRel); err != nil {
 			return err
 		}
@@ -1166,7 +1232,7 @@ func (s *fileTransferSession) copyUnlockedWithProgress(ctx context.Context, job 
 			if err != nil {
 				return err
 			}
-			if err := s.copyUnlockedWithProgress(ctx, job, sourceScope, childRel, targetScope, path.Join(targetRel, path.Base(childRel)), emit); err != nil {
+			if err := s.copyUnlockedWithProgress(ctx, job, sourceScope, childRel, targetScope, path.Join(targetRel, path.Base(childRel)), traversal, depth+1, emit); err != nil {
 				return err
 			}
 		}
@@ -1184,7 +1250,7 @@ func (s *fileTransferSession) copyUnlockedWithProgress(ctx context.Context, job 
 	}
 	defer writer.Close()
 	return copyWithProgress(ctx, writer, reader, func(written int64) {
-		job.update(func(info *FileTransferJobInfo) {
+		job.Update(func(info *FileTransferJobInfo) {
 			info.TransferredBytes += written
 		})
 		emit(false)
@@ -1206,15 +1272,21 @@ func validateCopyDestination(sourceScope, sourceRel, targetScope, targetRel stri
 	return nil
 }
 
-func (s *fileTransferSession) copyAbsoluteLocalWithProgress(ctx context.Context, job *fileTransferJob, sourcePath, targetScope, targetRel string, emit func(bool)) error {
+func (s *fileTransferSession) copyAbsoluteLocalWithProgress(ctx context.Context, job *transfer.Job, sourcePath, targetScope, targetRel string, traversal *filetransfercore.Traversal, depth int, emit func(bool)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	info, err := os.Stat(sourcePath)
+	info, err := os.Lstat(sourcePath)
 	if err != nil {
 		return err
 	}
-	job.update(func(jobInfo *FileTransferJobInfo) {
+	if err := traversal.Visit(depth, sourcePath); err != nil {
+		return err
+	}
+	if err := filetransfercore.ValidateTransferMode(sourcePath, info.Mode()); err != nil {
+		return err
+	}
+	job.Update(func(jobInfo *FileTransferJobInfo) {
 		jobInfo.Current = sourcePath
 	})
 	emit(false)
@@ -1228,7 +1300,7 @@ func (s *fileTransferSession) copyAbsoluteLocalWithProgress(ctx context.Context,
 			return err
 		}
 		for _, entry := range entries {
-			if err := s.copyAbsoluteLocalWithProgress(ctx, job, filepath.Join(sourcePath, entry.Name()), targetScope, path.Join(targetRel, entry.Name()), emit); err != nil {
+			if err := s.copyAbsoluteLocalWithProgress(ctx, job, filepath.Join(sourcePath, entry.Name()), targetScope, path.Join(targetRel, entry.Name()), traversal, depth+1, emit); err != nil {
 				return err
 			}
 		}
@@ -1246,32 +1318,35 @@ func (s *fileTransferSession) copyAbsoluteLocalWithProgress(ctx context.Context,
 	}
 	defer writer.Close()
 	return copyWithProgress(ctx, writer, reader, func(written int64) {
-		job.update(func(info *FileTransferJobInfo) {
+		job.Update(func(info *FileTransferJobInfo) {
 			info.TransferredBytes += written
 		})
 		emit(false)
 	})
 }
 
-func (s *fileTransferSession) downloadRemoteFileWithProgress(ctx context.Context, job *fileTransferJob, remoteRel, localPath string, emit func(bool)) error {
+func (s *fileTransferSession) downloadRemoteFileWithProgress(ctx context.Context, job *transfer.Job, remoteRel, localPath string, emit func(bool)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	remotePath, err := s.remotePath(remoteRel)
+	if err := s.validateTransferSourcePath("remote", remoteRel); err != nil {
+		return err
+	}
+	info, err := s.lstat("remote", remoteRel)
 	if err != nil {
 		return err
 	}
-	info, err := s.sftp.Stat(remotePath)
+	remotePath, err := s.remotePath(remoteRel)
 	if err != nil {
 		return err
 	}
 	if info.IsDir() {
 		return errors.New("folders cannot be opened with an external application")
 	}
-	job.update(func(jobInfo *FileTransferJobInfo) {
+	job.Update(func(jobInfo *FileTransferJobInfo) {
 		jobInfo.TotalBytes = info.Size()
 		jobInfo.Current = transferID("remote", remoteRel)
 	})
@@ -1299,7 +1374,7 @@ func (s *fileTransferSession) downloadRemoteFileWithProgress(ctx context.Context
 		return err
 	}
 	copyErr := copyWithProgress(ctx, writer, reader, func(written int64) {
-		job.update(func(jobInfo *FileTransferJobInfo) {
+		job.Update(func(jobInfo *FileTransferJobInfo) {
 			jobInfo.TransferredBytes += written
 		})
 		emit(false)
@@ -1322,15 +1397,24 @@ func (s *fileTransferSession) downloadRemoteFileWithProgress(ctx context.Context
 }
 
 func (s *fileTransferSession) transferSizeUnlocked(scope, rel string) (int64, error) {
-	sourceIsDir, err := s.isDir(scope, rel)
+	if err := s.validateTransferSourcePath(scope, rel); err != nil {
+		return 0, err
+	}
+	return s.transferSizeUnlockedAt(scope, rel, filetransfercore.NewDefaultTraversal(), 0)
+}
+
+func (s *fileTransferSession) transferSizeUnlockedAt(scope, rel string, traversal *filetransfercore.Traversal, depth int) (int64, error) {
+	info, err := s.lstat(scope, rel)
 	if err != nil {
 		return 0, err
 	}
-	if !sourceIsDir {
-		info, err := s.stat(scope, rel)
-		if err != nil {
-			return 0, err
-		}
+	if err := traversal.Visit(depth, transferID(scope, rel)); err != nil {
+		return 0, err
+	}
+	if err := filetransfercore.ValidateTransferMode(transferID(scope, rel), info.Mode()); err != nil {
+		return 0, err
+	}
+	if !info.IsDir() {
 		return info.Size(), nil
 	}
 	children, err := s.listUnlocked(scope, rel)
@@ -1343,7 +1427,7 @@ func (s *fileTransferSession) transferSizeUnlocked(scope, rel string) (int64, er
 		if err != nil {
 			return 0, err
 		}
-		size, err := s.transferSizeUnlocked(scope, childRel)
+		size, err := s.transferSizeUnlockedAt(scope, childRel, traversal, depth+1)
 		if err != nil {
 			return 0, err
 		}
@@ -1394,65 +1478,19 @@ func (s *fileTransferSession) listUnlocked(scope string, rel string) ([]FileTran
 func (s *fileTransferSession) removeUnlocked(scope, rel string) error {
 	switch scope {
 	case "local":
-		target, err := s.localPath(rel)
+		target, err := s.localPathNoFollow(rel)
 		if err != nil {
 			return err
 		}
 		return os.RemoveAll(target)
 	case "remote":
-		target, err := s.remotePath(rel)
+		target, err := s.remotePathNoFollow(rel)
 		if err != nil {
 			return err
 		}
-		return s.removeRemote(target)
+		return s.removeRemote(target, filetransfercore.NewDefaultTraversal(), 0)
 	default:
 		return fmt.Errorf("unsupported file transfer scope %q", scope)
-	}
-}
-
-func (s *fileTransferSession) isDir(scope, rel string) (bool, error) {
-	switch scope {
-	case "local":
-		target, err := s.localPath(rel)
-		if err != nil {
-			return false, err
-		}
-		info, err := os.Stat(target)
-		if err != nil {
-			return false, err
-		}
-		return info.IsDir(), nil
-	case "remote":
-		target, err := s.remotePath(rel)
-		if err != nil {
-			return false, err
-		}
-		info, err := s.sftp.Stat(target)
-		if err != nil {
-			return false, err
-		}
-		return info.IsDir(), nil
-	default:
-		return false, fmt.Errorf("unsupported file transfer scope %q", scope)
-	}
-}
-
-func (s *fileTransferSession) stat(scope, rel string) (fs.FileInfo, error) {
-	switch scope {
-	case "local":
-		target, err := s.localPath(rel)
-		if err != nil {
-			return nil, err
-		}
-		return os.Stat(target)
-	case "remote":
-		target, err := s.remotePath(rel)
-		if err != nil {
-			return nil, err
-		}
-		return s.sftp.Stat(target)
-	default:
-		return nil, fmt.Errorf("unsupported file transfer scope %q", scope)
 	}
 }
 
@@ -1519,8 +1557,11 @@ func (s *fileTransferSession) openWriter(scope, rel string) (io.WriteCloser, err
 	}
 }
 
-func (s *fileTransferSession) removeRemote(target string) error {
-	info, err := s.sftp.Stat(target)
+func (s *fileTransferSession) removeRemote(target string, traversal *filetransfercore.Traversal, depth int) error {
+	if err := traversal.Visit(depth, target); err != nil {
+		return err
+	}
+	info, err := s.sftp.Lstat(target)
 	if err != nil {
 		return err
 	}
@@ -1532,7 +1573,7 @@ func (s *fileTransferSession) removeRemote(target string) error {
 		return err
 	}
 	for _, entry := range entries {
-		if err := s.removeRemote(path.Join(target, entry.Name())); err != nil {
+		if err := s.removeRemote(path.Join(target, entry.Name()), traversal, depth+1); err != nil {
 			return err
 		}
 	}
@@ -1564,6 +1605,34 @@ func (s *fileTransferSession) localPath(rel string) (string, error) {
 	return resolvedTarget, nil
 }
 
+func (s *fileTransferSession) localPathNoFollow(rel string) (string, error) {
+	cleaned := cleanRelative(rel)
+	if cleaned == "" {
+		return s.localPath("")
+	}
+	absRoot, err := filepath.Abs(s.localRoot)
+	if err != nil {
+		return "", err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(s.localRoot, filepath.FromSlash(cleaned))
+	resolvedParent, err := resolveLocalPath(filepath.Dir(target))
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(resolvedRoot, resolvedParent)
+	if err != nil {
+		return "", err
+	}
+	if pathEscapesRoot(relative) {
+		return "", errors.New("local path escapes transfer root")
+	}
+	return filepath.Join(resolvedParent, filepath.Base(target)), nil
+}
+
 func (s *fileTransferSession) remotePath(rel string) (string, error) {
 	cleaned := cleanRelative(rel)
 	target := path.Clean(path.Join(s.remoteRoot, cleaned))
@@ -1578,6 +1647,67 @@ func (s *fileTransferSession) remotePath(rel string) (string, error) {
 		return "", errors.New("remote path escapes transfer root through symlink")
 	}
 	return resolvedTarget, nil
+}
+
+func (s *fileTransferSession) remotePathNoFollow(rel string) (string, error) {
+	cleaned := cleanRelative(rel)
+	if cleaned == "" {
+		return s.remotePath("")
+	}
+	target := path.Clean(path.Join(s.remoteRoot, cleaned))
+	if _, ok := remoteRelativePath(s.remoteRoot, target); !ok {
+		return "", errors.New("remote path escapes transfer root")
+	}
+	resolvedParent, err := s.resolveRemotePath(path.Dir(target))
+	if err != nil {
+		return "", err
+	}
+	if _, ok := remoteRelativePath(s.remoteRoot, resolvedParent); !ok {
+		return "", errors.New("remote path escapes transfer root through symlink")
+	}
+	return path.Join(resolvedParent, path.Base(target)), nil
+}
+
+func (s *fileTransferSession) lstat(scope, rel string) (fs.FileInfo, error) {
+	switch scope {
+	case "local":
+		target, err := s.localPathNoFollow(rel)
+		if err != nil {
+			return nil, err
+		}
+		return os.Lstat(target)
+	case "remote":
+		target, err := s.remotePathNoFollow(rel)
+		if err != nil {
+			return nil, err
+		}
+		return s.sftp.Lstat(target)
+	default:
+		return nil, fmt.Errorf("unsupported file transfer scope %q", scope)
+	}
+}
+
+func (s *fileTransferSession) validateTransferSourcePath(scope, rel string) error {
+	cleaned := cleanRelative(rel)
+	if cleaned == "" {
+		return errors.New("cannot transfer file transfer root")
+	}
+	current := ""
+	parts := strings.Split(cleaned, "/")
+	for index, part := range parts {
+		current = path.Join(current, part)
+		info, err := s.lstat(scope, current)
+		if err != nil {
+			return err
+		}
+		if err := filetransfercore.ValidateTransferMode(transferID(scope, current), info.Mode()); err != nil {
+			return err
+		}
+		if index < len(parts)-1 && !info.IsDir() {
+			return fmt.Errorf("transfer source parent is not a folder: %s", transferID(scope, current))
+		}
+	}
+	return nil
 }
 
 func resolveLocalPath(target string) (string, error) {
@@ -1747,29 +1877,36 @@ func copyWithProgress(ctx context.Context, writer io.Writer, reader io.Reader, p
 }
 
 func localAbsoluteTransferSize(sourcePath string) (int64, error) {
-	info, err := os.Stat(sourcePath)
+	return localAbsoluteTransferSizeAt(sourcePath, filetransfercore.NewDefaultTraversal(), 0)
+}
+
+func localAbsoluteTransferSizeAt(sourcePath string, traversal *filetransfercore.Traversal, depth int) (int64, error) {
+	info, err := os.Lstat(sourcePath)
 	if err != nil {
+		return 0, err
+	}
+	if err := traversal.Visit(depth, sourcePath); err != nil {
+		return 0, err
+	}
+	if err := filetransfercore.ValidateTransferMode(sourcePath, info.Mode()); err != nil {
 		return 0, err
 	}
 	if !info.IsDir() {
 		return info.Size(), nil
 	}
 	var total int64
-	err = filepath.WalkDir(sourcePath, func(path string, entry fs.DirEntry, err error) error {
+	entries, err := os.ReadDir(sourcePath)
+	if err != nil {
+		return 0, err
+	}
+	for _, entry := range entries {
+		size, err := localAbsoluteTransferSizeAt(filepath.Join(sourcePath, entry.Name()), traversal, depth+1)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		if entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		total += info.Size()
-		return nil
-	})
-	return total, err
+		total += size
+	}
+	return total, nil
 }
 
 func writeLocalFile(target string, data string) error {
@@ -1780,24 +1917,40 @@ func writeLocalFile(target string, data string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(target, decoded, 0o644)
-}
-
-func (s *fileTransferSession) writeRemoteFile(target string, data string) error {
-	if err := s.sftp.MkdirAll(path.Dir(target)); err != nil {
-		return err
-	}
-	file, err := s.sftp.Create(target)
+	file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	if _, err := file.Write(decoded); err != nil {
+		_ = file.Close()
+		_ = os.Remove(target)
+		return err
+	}
+	return file.Close()
+}
+
+func (s *fileTransferSession) writeRemoteFile(target string, data string) error {
 	decoded, err := decodeOptionalBase64(data)
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(decoded)
-	return err
+	if err := s.sftp.MkdirAll(path.Dir(target)); err != nil {
+		return err
+	}
+	file, err := s.sftp.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(decoded); err != nil {
+		_ = file.Close()
+		_ = s.sftp.Remove(target)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		_ = s.sftp.Remove(target)
+		return err
+	}
+	return nil
 }
 
 func decodeOptionalBase64(data string) ([]byte, error) {

@@ -16,9 +16,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/signoredellarete/bashes/internal/desktop"
 	"github.com/signoredellarete/bashes/internal/domain"
 	"github.com/signoredellarete/bashes/internal/remotessh"
 	"github.com/signoredellarete/bashes/internal/webappbrowser"
+	"github.com/signoredellarete/bashes/internal/webappruntime"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -66,9 +68,23 @@ type webAppRuntime struct {
 	reconnectMu  sync.Mutex
 	tunnelActive atomic.Bool
 	tunnelPaused atomic.Bool
-	apps         map[string]struct{}
 	info         WebAppRuntimeInfo
 	stopOnce     sync.Once
+}
+
+type webAppBrowserRuntime interface {
+	Start(webappbrowser.Browser, webappbrowser.LaunchOptions) (*exec.Cmd, error)
+	CleanupProfile(webappbrowser.Family, string, webappbrowser.RetentionPolicy) error
+}
+
+type nativeWebAppBrowserRuntime struct{}
+
+func (nativeWebAppBrowserRuntime) Start(browser webappbrowser.Browser, options webappbrowser.LaunchOptions) (*exec.Cmd, error) {
+	return webappbrowser.Start(browser, options)
+}
+
+func (nativeWebAppBrowserRuntime) CleanupProfile(family webappbrowser.Family, profileDir string, policy webappbrowser.RetentionPolicy) error {
+	return webappbrowser.CleanupProfile(family, profileDir, policy)
 }
 
 func (a *App) LaunchWebApp(input WebAppLaunchInput) (WebAppRuntimeInfo, error) {
@@ -82,25 +98,21 @@ func (a *App) LaunchWebApp(input WebAppLaunchInput) (WebAppRuntimeInfo, error) {
 	}
 	groupKey := webAppGroupKey(app, browser)
 
-	a.mu.Lock()
-	for _, runtime := range a.webAppRuntimes {
-		if runtime.groupKey == groupKey {
-			runtime.apps[app.ID] = struct{}{}
-			a.webAppRuntimeIDs[app.ID] = runtime.id
-			info := webAppRuntimeInfo(runtime, app.ID)
-			a.mu.Unlock()
-			if info.Tunnel && !info.TunnelActive {
-				if info, err = a.StartWebAppTunnel(app.ID); err != nil {
-					return WebAppRuntimeInfo{}, err
-				}
-			}
-			if err := a.openWebAppTab(runtime, app.URL); err != nil {
+	if runtime, found := a.webAppRuntimes.FindByGroup(groupKey); found {
+		if err := a.webAppRuntimes.Attach(runtime.id, app.ID); err != nil {
+			return WebAppRuntimeInfo{}, err
+		}
+		info := webAppRuntimeInfo(runtime, app.ID)
+		if info.Tunnel && !info.TunnelActive {
+			if info, err = a.StartWebAppTunnel(app.ID); err != nil {
 				return WebAppRuntimeInfo{}, err
 			}
-			return info, nil
 		}
+		if err := a.openWebAppTab(runtime, app.URL); err != nil {
+			return WebAppRuntimeInfo{}, err
+		}
+		return info, nil
 	}
-	a.mu.Unlock()
 
 	runtime, err := a.startWebAppRuntime(app, browser, input, groupKey)
 	if err != nil {
@@ -110,14 +122,10 @@ func (a *App) LaunchWebApp(input WebAppLaunchInput) (WebAppRuntimeInfo, error) {
 }
 
 func (a *App) ListWebAppRuntimes() []WebAppRuntimeInfo {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	result := make([]WebAppRuntimeInfo, 0, len(a.webAppRuntimeIDs))
-	for appID, runtimeID := range a.webAppRuntimeIDs {
-		if runtime := a.webAppRuntimes[runtimeID]; runtime != nil {
-			result = append(result, webAppRuntimeInfo(runtime, appID))
-		}
+	bindings := a.webAppRuntimes.Bindings()
+	result := make([]WebAppRuntimeInfo, 0, len(bindings))
+	for _, binding := range bindings {
+		result = append(result, webAppRuntimeInfo(binding.Value, binding.AppID))
 	}
 	return result
 }
@@ -186,10 +194,8 @@ func (a *App) StartWebAppTunnel(webAppID string) (WebAppRuntimeInfo, error) {
 }
 
 func (a *App) StopWebAppRuntime(runtimeID string) error {
-	a.mu.Lock()
-	runtime := a.webAppRuntimes[strings.TrimSpace(runtimeID)]
-	a.mu.Unlock()
-	if runtime == nil {
+	runtime, found := a.webAppRuntimes.Get(runtimeID)
+	if !found {
 		return nil
 	}
 	a.closeWebAppRuntime(runtime, true, "Web App browser closed")
@@ -251,7 +257,7 @@ func (a *App) startWebAppRuntime(app domain.WebApp, browser webappbrowser.Browse
 		RestoreSession: app.RestoreSession, ClearCacheOnClose: app.ClearCacheOnClose,
 	}
 	if !privateProfile {
-		_ = webappbrowser.CleanupProfile(browser.Family, profileDir, policy)
+		_ = a.browserRuntime.CleanupProfile(browser.Family, profileDir, policy)
 	}
 	socksPort := listenerPort(listener)
 	if browser.Family == webappbrowser.FamilyFirefox {
@@ -263,7 +269,7 @@ func (a *App) startWebAppRuntime(app domain.WebApp, browser webappbrowser.Browse
 			return nil, err
 		}
 	}
-	command, err := webappbrowser.Start(browser, webappbrowser.LaunchOptions{
+	command, err := a.browserRuntime.Start(browser, webappbrowser.LaunchOptions{
 		URL: app.URL, ProfileDir: profileDir, Private: privateProfile, SOCKSPort: socksPort,
 	})
 	if err != nil {
@@ -275,41 +281,52 @@ func (a *App) startWebAppRuntime(app domain.WebApp, browser webappbrowser.Browse
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	processStartedAt := time.Now()
-	runtimeID := fmt.Sprintf("webapp-%d", time.Now().UnixNano())
+	processStartedAt := a.now()
+	runtimeID := fmt.Sprintf("webapp-%d", processStartedAt.UnixNano())
 	runtime := &webAppRuntime{
 		id: runtimeID, groupKey: groupKey, browser: browser, profileDir: profileDir,
 		private: privateProfile, policy: policy, process: command, client: client,
-		listener: listener, ctx: ctx, cancel: cancel, apps: map[string]struct{}{app.ID: {}},
+		listener: listener, ctx: ctx, cancel: cancel,
 		gateway: gateway, sshInput: sessionInput,
 		info: WebAppRuntimeInfo{
 			RuntimeID: runtimeID, WebAppID: app.ID, BrowserID: string(browser.ID), Browser: browser.Name,
-			SOCKSPort: socksPort, Tunnel: listener != nil, StartedAt: time.Now().Format(time.RFC3339),
+			SOCKSPort: socksPort, Tunnel: listener != nil, StartedAt: processStartedAt.Format(time.RFC3339),
 		},
 	}
 	runtime.tunnelActive.Store(listener != nil)
-	a.mu.Lock()
-	a.webAppRuntimes[runtimeID] = runtime
-	a.webAppRuntimeIDs[app.ID] = runtimeID
-	a.mu.Unlock()
+	if err := a.webAppRuntimes.Register(webappruntime.Options[*webAppRuntime]{
+		RuntimeID: runtimeID, GroupKey: groupKey, AppID: app.ID, Value: runtime,
+	}); err != nil {
+		cancel()
+		closeWebAppNetwork(listener, client)
+		if command.Process != nil {
+			_ = command.Process.Kill()
+		}
+		if privateProfile {
+			_ = os.RemoveAll(profileDir)
+		}
+		return nil, err
+	}
 
 	if listener != nil {
 		go func() {
 			if err := remotessh.ServeSOCKS5WithDialer(ctx, listener, runtime.dial); err != nil && ctx.Err() == nil {
-				a.closeWebAppRuntime(runtime, true, fmt.Sprintf("Web App tunnel closed: %v", err))
+				a.failWebAppRuntime(runtime, true, fmt.Sprintf("Web App tunnel closed: %v", err), err)
 			}
 		}()
 		a.monitorWebAppTunnel(ctx, runtime, client)
 	}
 	go func() {
 		err := command.Wait()
-		if browserLauncherDetached(err, time.Since(processStartedAt)) {
+		if browserLauncherDetached(err, a.now().Sub(processStartedAt)) {
 			a.emitWebAppRuntimeStatus(runtime, "Web App browser launcher handed off to the browser process", false)
 			return
 		}
 		message := "Web App browser closed"
 		if err != nil {
 			message = fmt.Sprintf("Web App browser closed with an error: %v", err)
+			a.failWebAppRuntime(runtime, false, message, err)
+			return
 		}
 		a.closeWebAppRuntime(runtime, false, message)
 	}()
@@ -325,26 +342,17 @@ func webAppRuntimeInfo(runtime *webAppRuntime, webAppID string) WebAppRuntimeInf
 }
 
 func (a *App) webAppRuntimeByAppID(webAppID string) (*webAppRuntime, error) {
-	webAppID = strings.TrimSpace(webAppID)
-	a.mu.Lock()
-	runtime := a.webAppRuntimes[a.webAppRuntimeIDs[webAppID]]
-	a.mu.Unlock()
-	if runtime == nil {
+	runtime, found := a.webAppRuntimes.ForApp(webAppID)
+	if !found {
 		return nil, errors.New("Web App runtime is not active")
 	}
 	return runtime, nil
 }
 
 func (a *App) emitWebAppRuntimeStatus(runtime *webAppRuntime, message string, isError bool) {
-	a.mu.Lock()
-	appIDs := make([]string, 0, len(runtime.apps))
-	for appID := range runtime.apps {
-		appIDs = append(appIDs, appID)
-	}
-	a.mu.Unlock()
-	for _, appID := range appIDs {
+	for _, appID := range a.webAppRuntimes.AppIDs(runtime.id) {
 		info := webAppRuntimeInfo(runtime, appID)
-		a.emitData("webapp:status", map[string]interface{}{
+		a.emitData(desktop.EventWebAppStatus, map[string]interface{}{
 			"runtimeId": info.RuntimeID, "webAppId": info.WebAppID,
 			"browserId": info.BrowserID, "browser": info.Browser,
 			"socksPort": info.SOCKSPort, "tunnel": info.Tunnel,
@@ -359,7 +367,7 @@ func browserLauncherDetached(waitErr error, lifetime time.Duration) bool {
 }
 
 func (a *App) openWebAppTab(runtime *webAppRuntime, url string) error {
-	command, err := webappbrowser.Start(runtime.browser, webappbrowser.LaunchOptions{
+	command, err := a.browserRuntime.Start(runtime.browser, webappbrowser.LaunchOptions{
 		URL: url, ProfileDir: runtime.profileDir, Private: runtime.private,
 		SOCKSPort: runtime.info.SOCKSPort, NewTab: true,
 	})
@@ -371,17 +379,20 @@ func (a *App) openWebAppTab(runtime *webAppRuntime, url string) error {
 }
 
 func (a *App) closeWebAppRuntime(runtime *webAppRuntime, killBrowser bool, message string) {
+	a.finishWebAppRuntime(runtime, killBrowser, message, nil)
+}
+
+func (a *App) failWebAppRuntime(runtime *webAppRuntime, killBrowser bool, message string, cause error) {
+	a.finishWebAppRuntime(runtime, killBrowser, message, cause)
+}
+
+func (a *App) finishWebAppRuntime(runtime *webAppRuntime, killBrowser bool, message string, cause error) {
 	runtime.stopOnce.Do(func() {
-		a.mu.Lock()
-		if a.webAppRuntimes[runtime.id] == runtime {
-			delete(a.webAppRuntimes, runtime.id)
+		if cause != nil {
+			a.webAppRuntimes.Fail(runtime.id, runtime, cause)
+		} else {
+			a.webAppRuntimes.Remove(runtime.id, runtime)
 		}
-		for appID := range runtime.apps {
-			if a.webAppRuntimeIDs[appID] == runtime.id {
-				delete(a.webAppRuntimeIDs, appID)
-			}
-		}
-		a.mu.Unlock()
 
 		runtime.cancel()
 		runtime.closeNetwork()
@@ -391,9 +402,9 @@ func (a *App) closeWebAppRuntime(runtime *webAppRuntime, killBrowser bool, messa
 		if runtime.private {
 			_ = os.RemoveAll(runtime.profileDir)
 		} else {
-			_ = webappbrowser.CleanupProfile(runtime.browser.Family, runtime.profileDir, runtime.policy)
+			_ = a.browserRuntime.CleanupProfile(runtime.browser.Family, runtime.profileDir, runtime.policy)
 		}
-		a.emitData("webapp:closed", map[string]string{"runtimeId": runtime.id, "message": message})
+		a.emitData(desktop.EventWebAppClosed, map[string]string{"runtimeId": runtime.id, "message": message})
 	})
 }
 
@@ -423,7 +434,7 @@ func (runtime *webAppRuntime) closeNetwork() {
 }
 
 func (a *App) monitorWebAppTunnel(ctx context.Context, runtime *webAppRuntime, client *ssh.Client) {
-	go monitorSSHKeepAlive(ctx, client, func(failure error) {
+	go remotessh.MonitorKeepAlive(ctx, client, remotessh.KeepAliveOptions{}, func(failure error) {
 		go a.reconnectWebAppTunnel(ctx, runtime, client, failure)
 	})
 }
@@ -488,29 +499,14 @@ func (a *App) reconnectWebAppTunnel(ctx context.Context, runtime *webAppRuntime,
 }
 
 func (a *App) stopWebAppForID(appID string) {
-	appID = strings.TrimSpace(appID)
-	a.mu.Lock()
-	runtimeID := a.webAppRuntimeIDs[appID]
-	runtime := a.webAppRuntimes[runtimeID]
-	if runtime != nil {
-		delete(runtime.apps, appID)
-		delete(a.webAppRuntimeIDs, appID)
-	}
-	remaining := runtime != nil && len(runtime.apps) > 0
-	a.mu.Unlock()
-	if runtime != nil && !remaining {
+	runtime, remaining, found := a.webAppRuntimes.DetachApp(appID)
+	if found && remaining == 0 {
 		a.closeWebAppRuntime(runtime, true, "Web App configuration closed")
 	}
 }
 
 func (a *App) stopAllWebAppRuntimes() {
-	a.mu.Lock()
-	runtimes := make([]*webAppRuntime, 0, len(a.webAppRuntimes))
-	for _, runtime := range a.webAppRuntimes {
-		runtimes = append(runtimes, runtime)
-	}
-	a.mu.Unlock()
-	for _, runtime := range runtimes {
+	for _, runtime := range a.webAppRuntimes.Values() {
 		a.closeWebAppRuntime(runtime, true, "Bashes is closing")
 	}
 }
@@ -529,44 +525,7 @@ func (a *App) webAppByID(id string) (domain.WebApp, error) {
 }
 
 func (a *App) resolveWebAppBrowser() (webappbrowser.Browser, error) {
-	settings, err := a.GetWebAppBrowserSettings()
-	if err != nil {
-		return webappbrowser.Browser{}, err
-	}
-	if settings.CustomBrowserPath != "" {
-		return browserFromSettings(settings)
-	}
-	browsers := a.ListWebAppBrowsers()
-	if settings.PreferredBrowserID != "" {
-		for _, browser := range browsers {
-			if string(browser.ID) == settings.PreferredBrowserID {
-				return browser, nil
-			}
-		}
-		return webappbrowser.Browser{}, newAppError("webapp_browser_missing", "The selected browser is not installed", map[string]string{"browser": settings.PreferredBrowserID})
-	}
-	if len(browsers) == 0 {
-		return webappbrowser.Browser{}, newAppError("webapp_browser_missing", "No supported browser was found", nil)
-	}
-	return browsers[0], nil
-}
-
-func browserFromSettings(settings WebAppBrowserSettings) (webappbrowser.Browser, error) {
-	var browser webappbrowser.Browser
-	switch webappbrowser.ID(settings.PreferredBrowserID) {
-	case webappbrowser.Firefox:
-		browser = webappbrowser.Browser{ID: webappbrowser.Firefox, Name: "Firefox", Family: webappbrowser.FamilyFirefox}
-	case webappbrowser.Chrome:
-		browser = webappbrowser.Browser{ID: webappbrowser.Chrome, Name: "Google Chrome", Family: webappbrowser.FamilyChromium}
-	case webappbrowser.Chromium:
-		browser = webappbrowser.Browser{ID: webappbrowser.Chromium, Name: "Chromium", Family: webappbrowser.FamilyChromium}
-	case webappbrowser.Edge:
-		browser = webappbrowser.Browser{ID: webappbrowser.Edge, Name: "Microsoft Edge", Family: webappbrowser.FamilyChromium}
-	default:
-		return webappbrowser.Browser{}, errors.New("select the browser type for the custom executable")
-	}
-	browser.Path = settings.CustomBrowserPath
-	return browser, nil
+	return a.webAppBrowsers.Resolve()
 }
 
 func (a *App) webAppProfileDir(groupKey string, private bool) (string, bool, error) {

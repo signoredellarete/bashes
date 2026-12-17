@@ -78,6 +78,11 @@ func applicationMenu(app *App) *menu.Menu {
 		app.openSettingsFromMenu()
 	})
 
+	plugins := appMenu.AddSubmenu("Plugins")
+	plugins.AddText("Manage Plugins...", nil, func(_ *menu.CallbackData) {
+		app.openPluginsFromMenu()
+	})
+
 	if goruntime.GOOS == "darwin" {
 		appMenu.Append(menu.WindowMenu())
 	}

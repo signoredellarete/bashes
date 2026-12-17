@@ -1,0 +1,20 @@
+{"name":"bashes-editorv2","version":"0.3.4","private":true,"type":"module","scripts":{"build":"vite build"},"dependencies":{
+ "@codingame/monaco-vscode-languages-service-override":"41.0.0",
+ "@codingame/monaco-vscode-textmate-service-override":"41.0.0",
+ "@codingame/monaco-vscode-dialogs-service-override":"41.0.0",
+ "@codingame/monaco-vscode-shellscript-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-python-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-go-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-json-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-yaml-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-javascript-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-markdown-basics-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-php-default-extension":"41.0.0",
+ "@codingame/monaco-vscode-api":"41.0.0",
+ "@codingame/monaco-vscode-configuration-service-override":"41.0.0",
+ "@codingame/monaco-vscode-explorer-service-override":"41.0.0",
+ "@codingame/monaco-vscode-files-service-override":"41.0.0",
+ "@codingame/monaco-vscode-workbench-service-override":"41.0.0",
+ "@codingame/monaco-vscode-theme-service-override":"41.0.0",
+ "@codingame/monaco-vscode-theme-defaults-default-extension":"41.0.0"
+},"devDependencies":{"vite":"7.3.6"}}

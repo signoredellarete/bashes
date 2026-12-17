@@ -1,11 +1,16 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
 	import { Filemanager, WillowDark, getMenuOptions } from '@svar-ui/svelte-filemanager';
-	import { isAuthError, isCredentialStoreError, isHostKeyMismatchError, isUnknownHostKeyError } from '../ssh-errors.js';
+	import { onRuntimeEvent, RUNTIME_EVENT } from '../api/runtime.js';
+	import { isAuthError, isCredentialStoreError, isHostKeyMismatchError, isUnknownHostKeyError, parseCodedError } from '../ssh-errors.js';
 	import { visibleFileEntries } from './file-visibility.js';
+	import { resolveConflictActions } from './conflict-policy.js';
 	import { normalizeRemoteStartId, remotePathChain } from './remote-path.js';
+	import { formatDuration, remainingSeconds } from './transfer-progress.js';
   import {
 		cancelJob,
+		checkCopyConflicts,
+		checkUploadConflicts,
 		closeFileTransfer,
     createItem,
 		deleteItems,
@@ -22,6 +27,8 @@
   } from './api.js';
 
   export let resource;
+  export let onconfirmcancel = null;
+  export let onresolveconflict = null;
 
   const roots = [
     { id: '/local', type: 'folder', lazy: true },
@@ -57,7 +64,9 @@
   let dragGhostX = 0;
   let dragGhostY = 0;
   let activeJobState = false;
+  let disposed = false;
   let showHiddenFiles = false;
+  let cancelingJobIds = new Set();
 
   $: publishActiveTransferState(hasActiveJobs(jobs));
 
@@ -76,7 +85,7 @@
         savePassword = false;
       }
     }
-    await startSession();
+    if (!disposed) await startSession();
   }
 
   async function startSession(authInput = {}) {
@@ -88,6 +97,10 @@
         trustHostKey: trustHostKeyFromResource(),
         ...authInput,
       });
+      if (disposed) {
+        await closeFileTransfer(nextSession.sessionId);
+        return;
+      }
       remoteStartId = normalizeRemoteStartId(nextSession.remoteStartId);
       initialLoad = null;
       session = nextSession;
@@ -98,7 +111,7 @@
       await loadJobs();
       await loadInitial();
     } catch (err) {
-      const message = String(err?.message ?? err);
+      const message = errorMessage(err);
       if (isCredentialStoreError(message)) {
         showPasswordPrompt('Could not access the system keyring. Enter the password and leave the save option disabled.');
       } else if (isAuthError(message)) {
@@ -119,6 +132,7 @@
   }
 
   onDestroy(() => {
+    disposed = true;
     cleanupDragEvents();
     cleanupDraggableObserver();
     cleanupJobEvents();
@@ -142,7 +156,7 @@
     cleanupDragEvents = setupDragAndDrop();
     setupDraggableItems();
     void loadInitial().catch((err) => {
-      error = String(err?.message ?? err);
+      error = errorMessage(err);
     });
   }
 
@@ -192,7 +206,8 @@
     await runOperation(async () => {
       if (event.file?.file) {
         const paths = await resolveDroppedFilePaths([event.file.file]);
-        const job = await startUploadJob(session.sessionId, paths, event.parent, false);
+        const job = await startUploadWithConflictPolicy(paths, event.parent);
+        if (!job) return;
         trackJob(job, [event.parent]);
         status = `Uploading ${event.file.name}`;
         return;
@@ -242,7 +257,8 @@
         return;
       }
       const parents = unique([...event.ids.map(parentId), event.target]);
-      const job = await startCopyJob(session.sessionId, event.ids, event.target, move);
+      const job = await startCopyWithConflictPolicy(event.ids, event.target, move);
+      if (!job) return;
       trackJob(job, parents);
       status = `${move ? 'Moving' : 'Copying'} ${event.ids.length} item${event.ids.length === 1 ? '' : 's'}`;
     });
@@ -251,7 +267,8 @@
   async function handleDownloadFile(event) {
     await runOperation(async () => {
       if (event.id.startsWith('/remote/')) {
-        const job = await startCopyJob(session.sessionId, [event.id], '/local', false);
+        const job = await startCopyWithConflictPolicy([event.id], '/local', false);
+        if (!job) return;
         trackJob(job, ['/local']);
         status = `Downloading ${basename(event.id)} to local root`;
       } else {
@@ -308,22 +325,49 @@
     try {
       await operation();
     } catch (err) {
-      error = String(err?.message ?? err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }
   }
 
+  function errorMessage(value) {
+    return parseCodedError(value)?.message ?? String(value?.message ?? value ?? 'File transfer failed.');
+  }
+
+  async function startCopyWithConflictPolicy(ids, targetId, move) {
+    const conflicts = await checkCopyConflicts(session.sessionId, ids, targetId, move);
+    const conflictActions = await collectConflictActions(conflicts);
+    if (conflictActions === null) {
+      status = 'Transfer canceled';
+      return null;
+    }
+    return await startCopyJob(session.sessionId, ids, targetId, move, conflictActions);
+  }
+
+  async function startUploadWithConflictPolicy(paths, targetId) {
+    const conflicts = await checkUploadConflicts(session.sessionId, paths, targetId);
+    const conflictActions = await collectConflictActions(conflicts);
+    if (conflictActions === null) {
+      status = 'Transfer canceled';
+      return null;
+    }
+    return await startUploadJob(session.sessionId, paths, targetId, false, conflictActions);
+  }
+
+  async function collectConflictActions(conflicts) {
+    if (!conflicts?.length) return {};
+    if (!onresolveconflict) throw new Error('Destination conflict requires a user decision.');
+    return await resolveConflictActions(conflicts, onresolveconflict);
+  }
+
   function registerJobEvents() {
-    const eventsOn = globalThis.runtime?.EventsOn;
-    if (!eventsOn) return () => {};
-    const off = eventsOn('file-transfer:job', (job) => {
-      if (!job || job.resourceId !== resource.id) return;
+    return onRuntimeEvent(RUNTIME_EVENT.fileTransferJob, (job) => {
+      if (!session || job?.sessionId !== session.sessionId) return;
       upsertJob(job);
       handleJobRefresh(job);
       updateStatusFromJob(job);
     });
-    return typeof off === 'function' ? off : () => {};
   }
 
   async function loadJobs() {
@@ -344,6 +388,11 @@
 
   function upsertJob(job) {
     if (!job?.jobId) return;
+    if (job.status !== 'queued' && job.status !== 'running' && cancelingJobIds.has(job.jobId)) {
+      const next = new Set(cancelingJobIds);
+      next.delete(job.jobId);
+      cancelingJobIds = next;
+    }
     updateJobSpeed(job);
     const next = jobs.filter((item) => item.jobId !== job.jobId);
     next.unshift(job);
@@ -367,7 +416,7 @@
 		try {
 			await dismissBackendJob(jobId);
 		} catch (err) {
-			error = String(err?.message ?? err);
+			error = errorMessage(err);
 			return;
 		}
 		jobs = jobs.filter((job) => job.jobId !== jobId);
@@ -396,10 +445,44 @@
     status = `${action} ${formatBytes(job.transferredBytes)}${job.totalBytes ? ` / ${formatBytes(job.totalBytes)}` : ''}`;
   }
 
-  async function cancelTransferJob(jobId) {
+  async function cancelTransferJob(job) {
+    if (!job?.jobId || cancelingJobIds.has(job.jobId)) return;
+    const confirmed = await onconfirmcancel?.(job);
+    if (confirmed === false) return;
+
+    cancelingJobIds = new Set([...cancelingJobIds, job.jobId]);
+    status = 'Canceling transfer...';
+    error = '';
+    try {
+      await cancelJob(job.jobId);
+      status = 'Cancel requested. Waiting for the current I/O operation to stop...';
+    } catch (err) {
+      const next = new Set(cancelingJobIds);
+      next.delete(job.jobId);
+      cancelingJobIds = next;
+      error = errorMessage(err);
+    }
+  }
+
+  async function retryTransferJob(job) {
+    if (!job || job.status === 'queued' || job.status === 'running') return;
     await runOperation(async () => {
-      await cancelJob(jobId);
-      status = 'Cancel requested';
+      let retried = null;
+      let refreshTargets = [];
+      if (job.operation === 'open') {
+        retried = await startOpenJob(session.sessionId, job.sourceIds?.[0]);
+      } else if (job.sourcePaths?.length) {
+        retried = await startUploadWithConflictPolicy(job.sourcePaths, job.targetId);
+        refreshTargets = [job.targetId];
+      } else if (job.sourceIds?.length) {
+        retried = await startCopyWithConflictPolicy(job.sourceIds, job.targetId, job.move);
+        refreshTargets = job.move
+          ? unique([...job.sourceIds.map(parentId), job.targetId])
+          : [job.targetId];
+      }
+      if (!retried) return;
+      trackJob(retried, refreshTargets.filter(Boolean));
+      status = job.operation === 'open' ? 'Retrying file open...' : 'Retrying transfer...';
     });
   }
 
@@ -462,6 +545,12 @@
   function formatSpeed(job) {
     const speed = jobSpeed(job);
     return speed > 0 ? `${formatBytes(speed)}/s` : '--';
+  }
+
+  function formatETA(job) {
+    if (job?.status !== 'queued' && job?.status !== 'running') return '';
+    const seconds = remainingSeconds(job.totalBytes, job.transferredBytes, jobSpeed(job));
+    return seconds > 0 ? formatDuration(seconds) : '--';
   }
 
   function formatBytes(value) {
@@ -636,7 +725,8 @@
     }
     await runOperation(async () => {
       const parents = unique([...drag.ids.map(parentId), target]);
-      const job = await startCopyJob(session.sessionId, drag.ids, target, drag.shiftKey);
+      const job = await startCopyWithConflictPolicy(drag.ids, target, drag.shiftKey);
+      if (!job) return;
       trackJob(job, parents);
       status = `${drag.shiftKey ? 'Moving' : 'Copying'} ${drag.ids.length} item${drag.ids.length === 1 ? '' : 's'}`;
     });
@@ -715,7 +805,8 @@
           return;
         }
         const parents = unique([...ids.map(parentId), target]);
-        const job = await startCopyJob(session.sessionId, ids, target, event.shiftKey);
+        const job = await startCopyWithConflictPolicy(ids, target, event.shiftKey);
+        if (!job) return;
         trackJob(job, parents);
         status = `${event.shiftKey ? 'Moving' : 'Copying'} ${ids.length} item${ids.length === 1 ? '' : 's'}`;
       });
@@ -726,7 +817,8 @@
     if (files.length) {
       await runOperation(async () => {
         const paths = await resolveDroppedFilePaths(files);
-        const job = await startUploadJob(session.sessionId, paths, target, false);
+        const job = await startUploadWithConflictPolicy(paths, target);
+        if (!job) return;
         trackJob(job, [target]);
         status = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}`;
       });
@@ -814,54 +906,63 @@
 {/if}
 
 <div class="transfer-shell" class:busy class:dragging bind:this={transferShell}>
-  <div class="transfer-status">
-    <span>{status}</span>
-    <div class="transfer-status-actions">
-      {#if session}
-        <label class="transfer-hidden-toggle">
-          <input
-            type="checkbox"
-            checked={showHiddenFiles}
-            onchange={changeHiddenFileVisibility}
-            disabled={busy}
-          />
-          <span>Show hidden files</span>
-        </label>
-      {/if}
-      {#if busy}<strong>Working...</strong>{/if}
+  <div class="transfer-chrome">
+    <div class="transfer-status">
+      <span>{status}</span>
+      <div class="transfer-status-actions">
+        {#if session}
+          <label class="transfer-hidden-toggle">
+            <input
+              type="checkbox"
+              checked={showHiddenFiles}
+              onchange={changeHiddenFileVisibility}
+              disabled={busy}
+            />
+            <span>Show hidden files</span>
+          </label>
+        {/if}
+        {#if busy}<strong>Working...</strong>{/if}
+      </div>
     </div>
+    {#if error}
+      <div class="transfer-error" role="alert">
+        <span>{error}</span>
+        <button type="button" onclick={() => (error = '')} title="Dismiss error" aria-label="Dismiss error">&#10005;</button>
+      </div>
+    {/if}
+    {#if jobs.length}
+      <div class="transfer-jobs" aria-live="polite">
+        {#each jobs.slice(0, 3) as job (job.jobId)}
+          <article class:active={job.status === 'queued' || job.status === 'running'} class="transfer-job">
+            <div class="transfer-job-header">
+              <span>{job.status}</span>
+              <strong>{progressValue(job)}%</strong>
+            </div>
+            <div class="transfer-job-current" title={job.current || job.sourceIds?.[0] || job.sourcePaths?.[0] || job.targetId}>
+              {displayName(job.current || job.sourceIds?.[0] || job.sourcePaths?.[0] || job.targetId)}
+            </div>
+            <progress value={progressBarValue(job)} max={progressBarMax(job)}></progress>
+            <div class="transfer-job-footer">
+              <span>{formatBytes(job.transferredBytes)}{job.totalBytes ? ` / ${formatBytes(job.totalBytes)}` : ''} · {formatSpeed(job)}{#if formatETA(job)} · ETA {formatETA(job)}{/if}</span>
+              {#if job.status === 'queued' || job.status === 'running'}
+                <button type="button" disabled={cancelingJobIds.has(job.jobId)} onclick={() => cancelTransferJob(job)}>
+                  {cancelingJobIds.has(job.jobId) ? 'Canceling...' : 'Cancel'}
+                </button>
+              {:else}
+                {#if job.error}<span class="transfer-job-error" title={job.error}>{job.error}</span>{/if}
+                <span class="transfer-job-actions">
+                  {#if job.status === 'failed' || job.status === 'canceled'}
+                    <button type="button" onclick={() => retryTransferJob(job)}>Retry</button>
+                  {/if}
+                  <button type="button" onclick={() => dismissJob(job.jobId)}>Close</button>
+                </span>
+              {/if}
+            </div>
+          </article>
+        {/each}
+      </div>
+    {/if}
   </div>
-  {#if error}
-    <div class="transfer-error" role="alert">
-      <span>{error}</span>
-      <button type="button" onclick={() => (error = '')} title="Dismiss error" aria-label="Dismiss error">&#10005;</button>
-    </div>
-  {/if}
-  {#if jobs.length}
-    <div class="transfer-jobs" aria-live="polite">
-      {#each jobs.slice(0, 3) as job (job.jobId)}
-        <article class:active={job.status === 'queued' || job.status === 'running'} class="transfer-job">
-          <div class="transfer-job-header">
-            <span>{job.status}</span>
-            <strong>{progressValue(job)}%</strong>
-          </div>
-          <div class="transfer-job-current" title={job.current || job.sourceIds?.[0] || job.sourcePaths?.[0] || job.targetId}>
-            {displayName(job.current || job.sourceIds?.[0] || job.sourcePaths?.[0] || job.targetId)}
-          </div>
-          <progress value={progressBarValue(job)} max={progressBarMax(job)}></progress>
-          <div class="transfer-job-footer">
-            <span>{formatBytes(job.transferredBytes)}{job.totalBytes ? ` / ${formatBytes(job.totalBytes)}` : ''} · {formatSpeed(job)}</span>
-            {#if job.status === 'queued' || job.status === 'running'}
-              <button type="button" onclick={() => cancelTransferJob(job.jobId)}>Cancel</button>
-            {:else}
-              {#if job.error}<span class="transfer-job-error" title={job.error}>{job.error}</span>{/if}
-              <button type="button" onclick={() => dismissJob(job.jobId)}>Close</button>
-            {/if}
-          </div>
-        </article>
-      {/each}
-    </div>
-  {/if}
   {#if needsPassword && !session}
     <form class="transfer-auth" onsubmit={submitPassword}>
       <label>

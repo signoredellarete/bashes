@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activateSession,
+  removeSession,
   closedSessionShortcut,
   lastFocusedSessionId,
   orderSessions,
@@ -9,6 +11,22 @@ import {
 } from './session-state.js';
 
 describe('session state', () => {
+  it('restores the prior resource and focus after dismissing a pending tab', () => {
+    const state = { sessions: new Map([
+      ['a', { id: 'a', resourceId: 'host-a' }],
+      ['b', { id: 'b', resourceId: 'host-b', pending: true }],
+    ]), lastSessionByResource: new Map(), sessionFocusHistory: [] };
+    activateSession(state, 'a');
+    activateSession(state, 'b');
+    expect(state.lastSessionByResource.has('host-b')).toBe(false);
+    removeSession(state, 'b');
+    expect(state.selectedId).toBe('host-a');
+    expect(state.activeSessionId).toBe('a');
+    expect(state.sessionFocusHistory).toEqual(['a']);
+    removeSession(state, 'a');
+    expect(state.activeSessionId).toBeNull();
+    expect(state.lastSessionByResource.size).toBe(0);
+  });
   it('prefers the last live session for a resource', () => {
     const sessions = new Map([
       ['one', { id: 'one', resourceId: 'host', closed: false }],
