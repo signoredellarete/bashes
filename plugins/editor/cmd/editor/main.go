@@ -317,8 +317,16 @@ func run() error {
 			if !w.dirty.Load() {
 				return false
 			}
-			choice, err := rt.MessageDialog(ctx, rt.MessageDialogOptions{Type: rt.QuestionDialog, Title: "Unsaved changes", Message: "Discard your changes and close Editor?", Buttons: []string{"Discard", "Cancel"}, DefaultButton: "Cancel", CancelButton: "Cancel"})
-			return err != nil || choice != "Discard"
+			// Wails uses fixed Yes/No responses for Windows question dialogs.
+			choice, err := rt.MessageDialog(ctx, rt.MessageDialogOptions{
+				Type:          rt.QuestionDialog,
+				Title:         "Unsaved changes",
+				Message:       "Discard all unsaved changes and close the editor?",
+				Buttons:       []string{"Yes", "No"},
+				DefaultButton: "No",
+				CancelButton:  "No",
+			})
+			return err != nil || choice != "Yes"
 		}})
 }
 func main() {

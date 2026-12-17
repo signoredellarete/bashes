@@ -2,6 +2,7 @@ import { initialize, getService, IWorkingCopyService, ICommandService, IWorkbenc
 import languages from '@codingame/monaco-vscode-languages-service-override';
 import textmate from '@codingame/monaco-vscode-textmate-service-override';
 import dialogs from '@codingame/monaco-vscode-dialogs-service-override';
+import workingCopy from '@codingame/monaco-vscode-working-copy-service-override';
 import '@codingame/monaco-vscode-shellscript-default-extension';
 import '@codingame/monaco-vscode-python-default-extension';
 import '@codingame/monaco-vscode-go-default-extension';
@@ -34,12 +35,15 @@ async function start(){
    delete:unsupported,mkdir:unsupported
  });
  const container=document.querySelector('#workbench');container.replaceChildren();
- await initialize({...files(),...configuration(),...theme(),...languages(),...textmate(),...dialogs(),...workbench(),...explorer()},container,{
+ await initialize({...files(),...configuration(),...theme(),...languages(),...textmate(),...dialogs(),...workbench(),...explorer(),...workingCopy()},container,{
    workspaceProvider:{workspace:{folderUri},trusted:false,open:async()=>false},
-   configurationDefaults:{'workbench.startupEditor':'none','telemetry.telemetryLevel':'off','workbench.editor.enablePreview':false,'window.menuBarVisibility':(await window.runtime.Environment()).platform==='darwin'?'hidden':'visible','files.simpleDialog.enable':true}
+   configurationDefaults:{'workbench.startupEditor':'none','telemetry.telemetryLevel':'off','workbench.editor.enablePreview':false,'window.menuBarVisibility':(await window.runtime.Environment()).platform==='darwin'?'hidden':'visible',
+     'files.simpleDialog.enable':true,'files.autoSave':'off','files.hotExit':'off'}
  });
  const copies=await getService(IWorkingCopyService);
- copies.onDidChangeDirty(()=>api.Dirty(copies.hasDirty));
+ const syncDirty=()=>api.Dirty(copies.hasDirty);
+ copies.onDidChangeDirty(syncDirty);
+ syncDirty();
  const layout=await getService(IWorkbenchLayoutService);
  new ResizeObserver(()=>layout.layout()).observe(container);
  const commands=await getService(ICommandService), notices=await getService(INotificationService);
