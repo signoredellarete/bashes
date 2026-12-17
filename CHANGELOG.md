@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
 ### Added
 
 - Install, enable, update and remove optional plugins from Plugins > Manage Plugins.
@@ -158,7 +160,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release history before 1.6.0 remains available in the Git tags and commit history.
 
-[Unreleased]: https://github.com/signoredellarete/bashes/compare/v1.7.7...HEAD
+[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.0.0
 [1.7.7]: https://github.com/signoredellarete/bashes/releases/tag/v1.7.7
 [1.7.6]: https://github.com/signoredellarete/bashes/releases/tag/v1.7.6
 [1.7.5]: https://github.com/signoredellarete/bashes/releases/tag/v1.7.5
