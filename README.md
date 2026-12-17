@@ -13,7 +13,7 @@ A lightweight alternative to MobaXterm, Termius and SecureCRT — for Linux, mac
 
 Bashes keeps all your servers in one place: a searchable, taggable sidebar of hosts and subsystems (VMs, LXC containers, Docker), tabbed SSH terminals, SSH tunnels, key management, a dual-pane SFTP file manager, and one-click access to internal web applications through an automatic SSH tunnel. Portable connection and Web App data lives in a plain JSON file that is easy to inspect, back up and move between machines.
 
-Built with [Wails](https://wails.io) (Go backend) and a Vite frontend, with the terminal powered by `xterm.js`. Lightweight native packages, no account, no telemetry, no paid tier.
+Built with [Wails](https://wails.io) (Go backend), Vite and `xterm.js`. The modular core stays lightweight, with optional plugins you can update independently. No account, no telemetry, no paid tier.
 
 ## Why Bashes?
 
@@ -51,6 +51,7 @@ Web App cards sit in the sidebar alongside your hosts and hold an internal HTTP/
 - Tabbed SSH sessions, including several sessions to the same resource, with drag-and-drop tab ordering
 - Local `localhost` shell tab on Linux and macOS, backed by a native PTY
 - Double-click a card to connect; select-to-copy and right-click paste
+- Preview font and size changes in Settings, including bundled JetBrains Mono, Ubuntu Mono and Roboto Mono
 
 ### SSH and security
 
@@ -63,7 +64,16 @@ Web App cards sit in the sidebar alongside your hosts and hold an internal HTTP/
 
 - Dual-pane SFTP file manager: local home on the left, remote home on the right
 - Drag-and-drop or copy-paste transfers, with background progress and transfer speed
+- Run transfers concurrently in separate tabs, even on the same host. Overwrite or skip existing files individually or apply your choice to the remaining conflicts
 - Open local or remote documents and media in the OS default application; remote files are cached locally first, with progress
+
+### Plugins
+
+Install, enable, update or remove plugins from **Plugins > Manage Plugins**.
+
+**Remote Editor**, the first Bashes plugin, opens a separate Code - OSS window from your SSH session toolbar. Browse remote folders, edit files with syntax highlighting and save directly over SFTP.
+
+![Remote Editor showing a remote JSON file](img/bashes-plugin-remote-editor.png)
 
 ### Your data, portable
 
@@ -87,7 +97,7 @@ bash install-bashes-linux.sh
 It installs the app, desktop launcher and icon for the current user, and picks the right WebKitGTK build (4.0 or 4.1) automatically. To install a specific release:
 
 ```bash
-BASHES_VERSION=v1.7.5 bash install-bashes-linux.sh
+BASHES_VERSION=v2.0.0 bash install-bashes-linux.sh
 ```
 
 You can also extract `bashes-linux-<arch>.tar.gz` manually and run `./bashes`. See [docs/INSTALL_LINUX.md](docs/INSTALL_LINUX.md) for dependency handling and the `BASHES_INSTALL_SYSTEM_DEPS` options.
@@ -105,6 +115,8 @@ xattr -dr com.apple.quarantine Bashes.app
 Extract the zip into a user-writable folder and run `bashes.exe`. Because builds are unsigned, SmartScreen may warn and Smart App Control may block the app.
 
 ## Documentation
+
+- [Changelog](CHANGELOG.md)
 
 - [Runtime files and data locations](docs/RUNTIME_FILES.md) — where Bashes stores data on each OS
 - [Backup, restore, import and export](docs/BACKUP_RESTORE.md)
