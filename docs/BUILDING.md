@@ -1,6 +1,57 @@
 # Building From Source
 
-This document contains the complete local build and verification commands for Bashes.
+## Ubuntu 26.04 LTS (amd64): isolated build with Podman
+
+Run in Bash as your regular user. Only Podman, Git and the desktop runtime are installed on Ubuntu. The checkout, build tools, images, caches and binary live under `~/bashes-build`. No GitHub Actions, host Go/npm or graphical session is needed to compile.
+
+```bash
+sudo apt update
+sudo apt install -y podman uidmap git libwebkit2gtk-4.1-0
+mkdir "$HOME/bashes-build" && cd "$HOME/bashes-build" || exit 1
+git clone https://github.com/signoredellarete/bashes.git src
+mkdir cache builder
+cat > builder/Containerfile <<'EOF'
+FROM docker.io/library/node:24-bookworm-slim AS node
+FROM docker.io/library/golang:1.26.4-bookworm
+COPY --from=node /usr/local/ /usr/local/
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+    libsoup-3.0-dev && rm -rf /var/lib/apt/lists/*
+RUN go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+WORKDIR /src
+ENV GOMODCACHE=/cache/mod GOCACHE=/cache/build npm_config_cache=/cache/npm
+CMD ["bash","-ec","npm ci --prefix frontend && npm run build --prefix frontend && go test ./... && wails build -s -clean -nopackage -tags desktop,webkit2_41"]
+EOF
+cat > build.sh <<'EOF'
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+p=(podman --root "$PWD/storage" --runroot "$PWD/run" --tmpdir "$PWD/tmp")
+if ! "${p[@]}" image exists localhost/bashes-builder; then
+  "${p[@]}" build -t localhost/bashes-builder builder
+fi
+"${p[@]}" run --rm -v "$PWD/src:/src" -v "$PWD/cache:/cache" localhost/bashes-builder
+EOF
+bash build.sh && ./src/build/bin/bashes
+```
+
+The first build downloads Go, Node.js (including npm), Wails and dependencies. For another build, run the following in a fresh terminal. Replace `main` with a test branch if needed. Run the binary on your desktop; it shares your normal Bashes data. Plugins are separate downloads.
+
+```bash
+cd "$HOME/bashes-build" || exit 1
+git -C src fetch origin
+git -C src switch main
+git -C src pull --ff-only
+bash build.sh && ./src/build/bin/bashes
+```
+
+**Cleanup:** close the app and stop builds first. This deletes the entire build folder, including any local source changes, but leaves host packages, user data and unrelated Podman images alone.
+
+```bash
+cd "$HOME" && podman unshare rm -rf -- "$HOME/bashes-build"
+```
+
+## Native build
 
 Required tools:
 
