@@ -112,7 +112,7 @@ Close both windows first. Use a branch with local plugin support. Run **one** bu
 ```bash
 cd "$HOME/bashes-build" || exit 1
 git -C src fetch origin
-git -C src switch docs/linux-podman-build
+git -C src switch main
 git -C src pull --ff-only
 bash build-all.sh           # core + plugins
 # bash build-all.sh core    # keep the installed test plugins

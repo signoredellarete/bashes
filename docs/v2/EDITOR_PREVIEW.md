@@ -4,11 +4,15 @@ Download just the Bashes desktop artifact. Open **Plugins > Manage Plugins**,
 click **Install** beside Editor, then **Enable** and confirm the permissions.
 Bashes selects its platform and Linux WebKitGTK ABI automatically. If the
 preview package is still building, use Refresh after that job finishes.
-Expired preview assets require a fresh desktop preview. Stable plugin
+Desktop previews on `fix/remote-editor-*` or `feature/remote-editor-*`
+use the latest successful plugin build from the same branch. Rebuild the
+plugin if its artifacts have expired. Stable plugin
 updates use independent GitHub releases and do not require a Bashes update.
 
 1. Connect an SSH tab, click Editor, navigate to a disposable text file,
    edit it and save. Verify the contents in the terminal.
+   Edit again and cancel closing the file, then decline to discard changes
+   when closing the window. Both actions must preserve the unsaved text.
 2. Click Editor again: the same window should return. Another SSH tab on
    the same host should open an independent window.
 3. Edit the same file externally before saving. Editor should show a diff
