@@ -45,7 +45,39 @@ git -C src pull --ff-only
 bash build.sh && ./src/build/bin/bashes
 ```
 
-**Cleanup:** close the app and stop builds first. This deletes the entire build folder, including any local source changes, but leaves host packages, user data and unrelated Podman images alone.
+### Build and test Remote Editor locally
+
+After the desktop build above, close Bashes and select the Git branch you want to test in `src`. This script reuses the same Podman image and caches, builds Remote Editor from that checkout, checks its handshake and launches Bashes with a separate test database and plugin directory. No signing key or GitHub Actions required.
+
+```bash
+cd "$HOME/bashes-build" || exit 1
+cat > test-editor.sh <<'EOF'
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+export XDG_DATA_HOME="$PWD/test-data"
+plugins="$XDG_DATA_HOME/bashes/plugins"
+mkdir -p "$plugins"
+podman --root "$PWD/storage" --runroot "$PWD/run" --tmpdir "$PWD/tmp" \
+  run --rm -v "$PWD/src:/src" -v "$PWD/cache:/cache" \
+  localhost/bashes-builder bash -ec '
+    node --test plugins/editorv2/update-check.test.js
+    bash scripts/package-editor.sh linux amd64 webkit2_41 editorv2
+    node scripts/check-editor-package.mjs dist/editorv2-stage/org.bashes.editorv2
+  '
+tar -xzf src/dist/plugin-editorv2-linux-amd64-webkit2_41.tar.gz -C "$plugins"
+exec ./src/build/bin/bashes
+EOF
+bash test-editor.sh
+```
+
+In **Plugins > Manage Plugins**, enable the local **Remote Editor** (not Install or Update). Add a test host, connect over SSH and click **Remote Editor**. Edit a disposable file, save and verify the result in the terminal.
+
+After plugin changes, close both windows and rerun `bash test-editor.sh`. Rebuild Bashes with `bash build.sh` first only if the core also changed. To reopen without rebuilding, run `XDG_DATA_HOME="$PWD/test-data" ./src/build/bin/bashes` from `~/bashes-build`.
+
+### Cleanup
+
+Close the app and stop builds first. This deletes the entire build folder, including the test database and any local source changes, but leaves host packages, your normal Bashes data and unrelated Podman images alone.
 
 ```bash
 cd "$HOME" && podman unshare rm -rf -- "$HOME/bashes-build"
