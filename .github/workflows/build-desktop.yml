@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - docs/linux-podman-build
     tags:
       - v*
   workflow_dispatch:
