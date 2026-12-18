@@ -20,60 +20,86 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 WORKDIR /src
 ENV GOMODCACHE=/cache/mod GOCACHE=/cache/build npm_config_cache=/cache/npm
-CMD ["bash","-ec","npm ci --prefix frontend && npm run build --prefix frontend && go test ./... && wails build -s -clean -nopackage -tags desktop,webkit2_41"]
 EOF
-cat > build.sh <<'EOF'
+```
+
+### Build and run Bashes with local plugins
+
+If you already set up the previous Podman build, start here. Paste once, with Bashes and Remote Editor closed. The script runs the local desktop binary with a separate database and plugin directory under `test-data/bashes`. No signing key or GitHub Actions required.
+
+```bash
+cd "$HOME/bashes-build" || exit 1
+cat > build-all.sh <<'EOF'
 #!/bin/bash
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")"
+mode=${1:-all}
+case "$mode" in
+  all|core|plugins) ;;
+  *) echo "Usage: bash build-all.sh [core|plugins]" >&2; exit 2 ;;
+esac
+app=src/build/bin/bashes
+if [[ $mode == plugins && ! -x $app ]]; then
+  echo "Build Bashes first: bash build-all.sh" >&2
+  exit 1
+fi
 p=(podman --root "$PWD/storage" --runroot "$PWD/run" --tmpdir "$PWD/tmp")
 if ! "${p[@]}" image exists localhost/bashes-builder; then
   "${p[@]}" build -t localhost/bashes-builder builder
 fi
-"${p[@]}" run --rm -v "$PWD/src:/src" -v "$PWD/cache:/cache" localhost/bashes-builder
+export XDG_DATA_HOME="$PWD/test-data"
+plugins="$XDG_DATA_HOME/bashes/plugins"
+mkdir -p "$plugins" "$PWD/cache/packages"
+"${p[@]}" run --rm -i -v "$PWD/src:/src" -v "$PWD/cache:/cache" \
+  -v "$PWD/cache/packages:/src/dist" localhost/bashes-builder bash -se -- "$mode" <<'BUILD'
+if [[ $1 != plugins ]]; then
+  npm ci --prefix frontend
+  npm run build --prefix frontend
+  go test ./...
+  wails build -s -clean -nopackage -tags desktop,webkit2_41
+fi
+if [[ $1 != core ]]; then
+  slugs=$(node -p 'require("./plugins/catalog.json").plugins.map(p=>p.slug).join(" ")')
+  for slug in $slugs; do
+    case "$slug" in
+      editorv2)
+        node --test plugins/editorv2/update-check.test.js
+        rm -rf dist/editorv2-stage
+        bash scripts/package-editor.sh linux amd64 webkit2_41 editorv2
+        node scripts/check-editor-package.mjs dist/editorv2-stage/org.bashes.editorv2 ;;
+      *) echo "Missing local build recipe for $slug" >&2; exit 1 ;;
+    esac
+  done
+  echo "$slugs" > dist/built-plugins
+fi
+BUILD
+if [[ $mode != core ]]; then
+  for slug in $(cat cache/packages/built-plugins); do
+    tar -xzf "cache/packages/plugin-$slug-linux-amd64-webkit2_41.tar.gz" -C "$plugins"
+  done
+fi
+exec "$app"
 EOF
-bash build.sh && ./src/build/bin/bashes
+bash build-all.sh
 ```
 
-The first build downloads Go, Node.js (including npm), Wails and dependencies. For another build, run the following in a fresh terminal. Replace `main` with a test branch if needed. Run the binary on your desktop; it shares your normal Bashes data. Plugins are separate downloads.
+The first build downloads the tools and dependencies. In **Plugins > Manage Plugins**, choose **Enable** for Remote Editor, the only current catalog plugin. **Install** and **Update** still use GitHub, not your local build. Connect to a test host, open Remote Editor from the SSH toolbar and save a disposable file.
+
+### Rebuild after changes
+
+Close both windows first. Use the current checkout or replace `main` below with the branch to test. Run **one** build command; each launches Bashes on success.
 
 ```bash
 cd "$HOME/bashes-build" || exit 1
 git -C src fetch origin
 git -C src switch main
 git -C src pull --ff-only
-bash build.sh && ./src/build/bin/bashes
+bash build-all.sh           # core + plugins
+# bash build-all.sh core    # keep the installed test plugins
+# bash build-all.sh plugins # reuse the existing desktop binary
 ```
 
-### Build and test Remote Editor locally
-
-After the desktop build above, close Bashes and select the Git branch you want to test in `src`. This script reuses the same Podman image and caches, builds Remote Editor from that checkout, checks its handshake and launches Bashes with a separate test database and plugin directory. No signing key or GitHub Actions required.
-
-```bash
-cd "$HOME/bashes-build" || exit 1
-cat > test-editor.sh <<'EOF'
-#!/bin/bash
-set -eu
-cd "$(dirname "$0")"
-export XDG_DATA_HOME="$PWD/test-data"
-plugins="$XDG_DATA_HOME/bashes/plugins"
-mkdir -p "$plugins"
-podman --root "$PWD/storage" --runroot "$PWD/run" --tmpdir "$PWD/tmp" \
-  run --rm -v "$PWD/src:/src" -v "$PWD/cache:/cache" \
-  localhost/bashes-builder bash -ec '
-    node --test plugins/editorv2/update-check.test.js
-    bash scripts/package-editor.sh linux amd64 webkit2_41 editorv2
-    node scripts/check-editor-package.mjs dist/editorv2-stage/org.bashes.editorv2
-  '
-tar -xzf src/dist/plugin-editorv2-linux-amd64-webkit2_41.tar.gz -C "$plugins"
-exec ./src/build/bin/bashes
-EOF
-bash test-editor.sh
-```
-
-In **Plugins > Manage Plugins**, enable the local **Remote Editor** (not Install or Update). Add a test host, connect over SSH and click **Remote Editor**. Edit a disposable file, save and verify the result in the terminal.
-
-After plugin changes, close both windows and rerun `bash test-editor.sh`. Rebuild Bashes with `bash build.sh` first only if the core also changed. To reopen without rebuilding, run `XDG_DATA_HOME="$PWD/test-data" ./src/build/bin/bashes` from `~/bashes-build`.
+To launch without rebuilding: `XDG_DATA_HOME="$PWD/test-data" ./src/build/bin/bashes` from `~/bashes-build`.
 
 ### Cleanup
 
