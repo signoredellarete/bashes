@@ -25,7 +25,24 @@ EOF
 
 ### Build and run Bashes with local plugins
 
-If you already set up the previous Podman build, start here. Paste once, with Bashes and Remote Editor closed. The script runs the local desktop binary with a separate database and plugin directory under `test-data/bashes`. No signing key or GitHub Actions required.
+If you already have a local build, paste just this first block to create the launcher. It always uses the test database and plugins under `test-data/bashes`, even when started from another directory.
+
+```bash
+cd "$HOME/bashes-build" || exit 1
+cat > launch.sh <<'EOF'
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+if [[ ! -x ./src/build/bin/bashes ]]; then
+  echo "Build Bashes first: bash build-all.sh" >&2
+  exit 1
+fi
+export XDG_DATA_HOME="$PWD/test-data"
+exec ./src/build/bin/bashes
+EOF
+```
+
+To build and launch, close Bashes and Remote Editor, then paste this block. No signing key or GitHub Actions required.
 
 ```bash
 cd "$HOME/bashes-build" || exit 1
@@ -51,8 +68,7 @@ p=(podman --root "$PWD/storage" --runroot "$PWD/run" --tmpdir "$PWD/tmp")
 if ! "${p[@]}" image exists localhost/bashes-builder; then
   "${p[@]}" build -t localhost/bashes-builder builder
 fi
-export XDG_DATA_HOME="$PWD/test-data"
-plugins="$XDG_DATA_HOME/bashes/plugins"
+plugins="$PWD/test-data/bashes/plugins"
 mkdir -p "$plugins" "$PWD/cache/packages"
 "${p[@]}" run --rm -i -v "$PWD/src:/src" -v "$PWD/cache:/cache" \
   -v "$PWD/cache/packages:/src/dist" localhost/bashes-builder bash -se -- "$mode" <<'BUILD'
@@ -82,7 +98,7 @@ if [[ $mode != core ]]; then
     tar -xzf "cache/packages/plugin-$slug-linux-amd64-webkit2_41.tar.gz" -C "$plugins"
   done
 fi
-exec "$app"
+exec bash ./launch.sh
 EOF
 bash build-all.sh
 ```
@@ -91,19 +107,19 @@ Run the full build once after updating this script. Both binaries must come from
 
 ### Rebuild after changes
 
-Close both windows first. Use the current checkout or replace `main` below with the branch to test. Run **one** build command; each launches Bashes on success.
+Close both windows first. Use a branch with local plugin support. Run **one** build command; each launches Bashes on success.
 
 ```bash
 cd "$HOME/bashes-build" || exit 1
 git -C src fetch origin
-git -C src switch main
+git -C src switch docs/linux-podman-build
 git -C src pull --ff-only
 bash build-all.sh           # core + plugins
 # bash build-all.sh core    # keep the installed test plugins
 # bash build-all.sh plugins # reuse the existing desktop binary
 ```
 
-To launch without rebuilding: `XDG_DATA_HOME="$PWD/test-data" ./src/build/bin/bashes` from `~/bashes-build`.
+To reopen without rebuilding, run `bash ~/bashes-build/launch.sh`. Starting the binary directly can select your normal database and hide the local plugin catalog.
 
 ### Cleanup
 
