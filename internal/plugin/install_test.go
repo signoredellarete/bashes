@@ -20,6 +20,17 @@ import (
 	"testing"
 )
 
+func TestLocalBuildSkipsCatalogAndPluginUpdates(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Any attempted HTTP request would return an error.
+	if offers, err := Online(ctx, "local"); err != nil || len(offers) != 0 {
+		t.Fatalf("local catalog: %v, %v", offers, err)
+	}
+	if version, err := UpdateFor(ctx, "org.bashes.editorv2", "0.3.4", "local"); err != nil || version != "" {
+		t.Fatalf("local update: %q, %v", version, err)
+	}
+}
+
 func editorPackage(t *testing.T, version, extra string, perm []Permission) []byte {
 	t.Helper()
 	m := Manifest{SchemaVersion: 1, ID: OfficialEditor, Name: "Editor", Version: version, APIVersion: 1, Permissions: perm, Capabilities: []Capability{"remote-editor"}, Executables: map[string]string{"linux/amd64": "editor"}}

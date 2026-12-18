@@ -146,6 +146,10 @@ func UpdateFor(ctx context.Context, id, installed, previewRun string) (string, e
 }
 
 func online(ctx context.Context, previewRun, onlyID string) ([]Offer, error) {
+	// Local builds use the installed inventory only, never GitHub offers.
+	if previewRun == "local" {
+		return []Offer{}, nil
+	}
 	ref := "main"
 	if previewRun != "" {
 		ref = "feature/v2-modular-architecture"

@@ -39,6 +39,10 @@ case "$mode" in
   *) echo "Usage: bash build-all.sh [core|plugins]" >&2; exit 2 ;;
 esac
 app=src/build/bin/bashes
+if ! grep -Fq 'previewRun == "local"' src/internal/plugin/catalog.go; then
+  echo "This checkout does not support local-only plugins. Switch to a compatible branch." >&2
+  exit 1
+fi
 if [[ $mode == plugins && ! -x $app ]]; then
   echo "Build Bashes first: bash build-all.sh" >&2
   exit 1
@@ -56,7 +60,7 @@ if [[ $1 != plugins ]]; then
   npm ci --prefix frontend
   npm run build --prefix frontend
   go test ./...
-  wails build -s -clean -nopackage -tags desktop,webkit2_41
+  wails build -s -clean -nopackage -tags desktop,webkit2_41 -ldflags "-X main.pluginPreviewRun=local"
 fi
 if [[ $1 != core ]]; then
   slugs=$(node -p 'require("./plugins/catalog.json").plugins.map(p=>p.slug).join(" ")')
@@ -65,7 +69,7 @@ if [[ $1 != core ]]; then
       editorv2)
         node --test plugins/editorv2/update-check.test.js
         rm -rf dist/editorv2-stage
-        bash scripts/package-editor.sh linux amd64 webkit2_41 editorv2
+        PLUGIN_PREVIEW_RUN=local bash scripts/package-editor.sh linux amd64 webkit2_41 editorv2
         node scripts/check-editor-package.mjs dist/editorv2-stage/org.bashes.editorv2 ;;
       *) echo "Missing local build recipe for $slug" >&2; exit 1 ;;
     esac
@@ -83,7 +87,7 @@ EOF
 bash build-all.sh
 ```
 
-The first build downloads the tools and dependencies. In **Plugins > Manage Plugins**, choose **Enable** for Remote Editor, the only current catalog plugin. **Install** and **Update** still use GitHub, not your local build. Connect to a test host, open Remote Editor from the SSH toolbar and save a disposable file.
+Run the full build once after updating this script. Both binaries must come from a checkout supporting local mode. The build downloads dependencies, but **Plugins > Manage Plugins** lists only installed plugins and Remote Editor skips online update checks. Enable Remote Editor, connect to a test host, open the editor from the SSH toolbar and save a disposable file.
 
 ### Rebuild after changes
 
