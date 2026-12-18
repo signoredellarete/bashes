@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ type Offer struct {
 	Version            string `json:"version"`
 	url, digest, asset string
 	zipped             bool
+	localArchive       string
 }
 
 var network = &http.Client{Timeout: 90 * time.Second}
@@ -286,6 +288,18 @@ func managedID(id string) bool {
 }
 
 func (o Offer) Download(ctx context.Context) ([]byte, error) {
+	if o.localArchive != "" {
+		f, err := os.Open(o.localArchive)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, packageLimit+1))
+		if len(data) > packageLimit {
+			return nil, errors.New("local plugin exceeds size limit")
+		}
+		return data, err
+	}
 	b, err := fetch(ctx, o.url, packageLimit)
 	if err != nil {
 		return nil, err

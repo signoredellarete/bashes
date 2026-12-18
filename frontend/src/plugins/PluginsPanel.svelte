@@ -66,7 +66,7 @@
         {#if busy && busy===(local??offer).id}<small role="status">Working…</small>{/if}
         </div></div>
       {/each}
-      {#if loading}<p role="status">Checking online catalog…</p>
+      {#if loading}<p role="status">Checking plugin catalog…</p>
       {:else if problem}<p role="status">{problem}</p>
       {:else if !rows.length}<p>No compatible plugins available.</p>{/if}
     </fieldset>

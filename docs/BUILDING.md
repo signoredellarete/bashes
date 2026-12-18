@@ -87,7 +87,7 @@ EOF
 bash build-all.sh
 ```
 
-Run the full build once after updating this script. Both binaries must come from a checkout supporting local mode. The build downloads dependencies, but **Plugins > Manage Plugins** lists only installed plugins and Remote Editor skips online update checks. Enable Remote Editor, connect to a test host, open the editor from the SSH toolbar and save a disposable file.
+Run the full build once after updating this script. Both binaries must come from a checkout supporting local mode. **Plugins > Manage Plugins** uses the local catalog in `cache/packages`, not GitHub. Uninstall removes only the test installation; choose **Install** to restore it without rebuilding. Remote Editor skips online update checks. Enable it, connect to a test host and edit a disposable file.
 
 ### Rebuild after changes
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"path/filepath"
 	"time"
 
 	"github.com/signoredellarete/bashes/internal/plugin"
@@ -26,6 +27,10 @@ func (a *App) pluginOpen(id string) bool {
 var pluginPreviewRun string
 
 func (a *App) ListOnlinePlugins() ([]plugin.Offer, error) {
+	if pluginPreviewRun == "local" {
+		// build-all.sh keeps the build cache beside test-data, not in the installed inventory.
+		return plugin.LocalOffers(filepath.Join(filepath.Dir(a.dataPath), "..", "..", "cache", "packages"))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return plugin.Online(ctx, pluginPreviewRun)

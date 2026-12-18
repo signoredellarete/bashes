@@ -31,6 +31,38 @@ func TestLocalBuildSkipsCatalogAndPluginUpdates(t *testing.T) {
 	}
 }
 
+func TestLocalPluginCanBeReinstalledOffline(t *testing.T) {
+	dir := t.TempDir()
+	data := editorPackage(t, "0.3.5", "", nil)
+	stage := filepath.Join(dir, "editor-stage", OfficialEditor)
+	if err := unpack(data, stage, OfficialEditor); err != nil {
+		t.Fatal(err)
+	}
+	_, archive := assetNames("editor")
+	for name, content := range map[string][]byte{"built-plugins": []byte("editor\n"), archive: data} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := NewRegistry(t.TempDir(), "linux", "amd64", appsettings.NewRepository(filepath.Join(t.TempDir(), "settings.json")))
+	for i := 0; i < 2; i++ {
+		offers, err := LocalOffers(dir)
+		if err != nil || len(offers) != 1 || offers[0].Version != "0.3.5" {
+			t.Fatalf("local catalog: %v, %v", offers, err)
+		}
+		b, err := offers[0].Download(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Install(offers[0], b); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Uninstall(OfficialEditor); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func editorPackage(t *testing.T, version, extra string, perm []Permission) []byte {
 	t.Helper()
 	m := Manifest{SchemaVersion: 1, ID: OfficialEditor, Name: "Editor", Version: version, APIVersion: 1, Permissions: perm, Capabilities: []Capability{"remote-editor"}, Executables: map[string]string{"linux/amd64": "editor"}}
