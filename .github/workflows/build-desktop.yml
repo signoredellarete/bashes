@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - fix/remote-editor-files-linux-icon
     tags:
       - v*
   workflow_dispatch:
