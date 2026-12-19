@@ -44,6 +44,17 @@ ${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/<size>x<size>/apps/bashes.png
 
 Re-running the script replaces only the installed binary, version marker, launcher and icon. It does not delete or rewrite the Bashes data directory, `hosts.json`, backups or generated SSH keys.
 
+On Linux, Remote Editor registers its dock icon on first launch. The hidden
+desktop entry does not add a standalone launcher. These files remain after
+uninstalling the plugin and can be removed manually:
+
+- `~/.local/share/applications/bashes-remote-editor.desktop`
+- `~/.local/share/icons/hicolor/256x256/apps/bashes-remote-editor.png`
+
+If the editor process receives an absolute `XDG_DATA_HOME`, it replaces
+`~/.local/share`. The Podman test launcher isolates the Bashes database,
+but the editor still registers the icon in the user's desktop profile.
+
 ## macOS
 
 ```text

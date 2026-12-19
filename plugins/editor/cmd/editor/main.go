@@ -281,6 +281,11 @@ func run() error {
 	}
 	defer client.Close()
 	w := &Window{remote: editor.SFTPRemote{Client: client}}
+	if runtime.GOOS == "linux" && packageID == "org.bashes.editorv2" {
+		if err := registerDesktopIcon(editorIcon); err != nil {
+			fmt.Fprintln(os.Stderr, "Remote Editor desktop icon:", err)
+		}
+	}
 	var appMenu *menu.Menu
 	var windowContext atomic.Pointer[context.Context]
 	if runtime.GOOS == "darwin" && packageID == "org.bashes.editorv2" {
@@ -301,7 +306,7 @@ func run() error {
 		appMenu.Append(menu.WindowMenu())
 	}
 	return wails.Run(&options.App{Title: windowTitle, Menu: appMenu, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
-		Linux: &linux.Options{Icon: editorIcon, ProgramName: "bashes-remote-editor"},
+		Linux: &linux.Options{Icon: editorIcon, ProgramName: editorAppID},
 		OnDomReady: func(ctx context.Context) {
 			windowContext.Store(&ctx)
 			respond(req.ID, true)

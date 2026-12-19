@@ -1,3 +1,3 @@
-{"schemaVersion":1,"id":"org.bashes.editorv2","name":"Remote Editor","version":"0.3.6","apiVersion":1,
+{"schemaVersion":1,"id":"org.bashes.editorv2","name":"Remote Editor","version":"0.3.7","apiVersion":1,
  "description":"Experimental Code - OSS workbench for remote text files.","permissions":["network.connect"],
  "capabilities":["remote-editor"],"executables":{"darwin/amd64":"editor","darwin/arm64":"editor","linux/amd64":"editor","linux/arm64":"editor","windows/amd64":"editor.exe","windows/arm64":"editor.exe"}}
