@@ -71,8 +71,11 @@ func LoadManifest(pluginDir string) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("open plugin manifest: %w", err)
 	}
 	defer file.Close()
+	return readManifest(file)
+}
 
-	limited := io.LimitReader(file, maxManifestSizeBytes+1)
+func readManifest(r io.Reader) (Manifest, error) {
+	limited := io.LimitReader(r, maxManifestSizeBytes+1)
 	data, err := io.ReadAll(limited)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read plugin manifest: %w", err)

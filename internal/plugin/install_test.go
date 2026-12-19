@@ -35,7 +35,8 @@ func TestLocalPluginCanBeReinstalledOffline(t *testing.T) {
 	dir := t.TempDir()
 	data := editorPackage(t, "0.3.5", "", nil)
 	stage := filepath.Join(dir, "editor-stage", OfficialEditor)
-	if err := unpack(data, stage, OfficialEditor); err != nil {
+	// A failed rebuild must not advertise 0.3.6 while the archive is still 0.3.5.
+	if err := unpack(editorPackage(t, "0.3.6", "", nil), stage, OfficialEditor); err != nil {
 		t.Fatal(err)
 	}
 	_, archive := assetNames("editor")

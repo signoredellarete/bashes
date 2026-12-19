@@ -6,7 +6,6 @@ slug=${4:-editor}
 root=dist/$slug-stage/org.bashes.$slug
 mkdir -p "$root/ui"
 npm ci --prefix "plugins/$slug" --ignore-scripts
-cp "plugins/$slug/manifest.json" "$root/"
 if [[ $slug == editorv2 ]]; then
   cp plugins/editorv2/windows/Tabler-LICENSE "$root/"
   NODE_OPTIONS=--max-old-space-size=6144 npm run build --prefix plugins/editorv2
@@ -22,7 +21,10 @@ version=$(node -p "require('./plugins/$slug/manifest.json').version")
 title=$(node -p "require('./plugins/$slug/manifest.json').name")
 ldflags="-s -w -X main.packageID=org.bashes.$slug -X main.packageVersion=$version -X 'main.windowTitle=$title'"
 if [[ -n ${PLUGIN_PREVIEW_RUN:-} ]]; then
-  ldflags+=" -X main.previewRun=$PLUGIN_PREVIEW_RUN -X github.com/signoredellarete/bashes/internal/plugin.previewBranch=$GITHUB_REF_NAME"
+  ldflags+=" -X main.previewRun=$PLUGIN_PREVIEW_RUN"
+  if [[ $PLUGIN_PREVIEW_RUN != local ]]; then
+    ldflags+=" -X github.com/signoredellarete/bashes/internal/plugin.previewBranch=${GITHUB_REF_NAME:?Missing preview branch}"
+  fi
 fi
 if [[ $platform == windows ]]; then name=editor.exe; ldflags+=" -H windowsgui"; fi
 build() { GOOS="$platform" GOARCH="$1" go build -tags "production,desktop,editorwindow${extra:+,$extra}" -ldflags "$ldflags" -o "$2" ./plugins/editor/cmd/editor; }
@@ -34,4 +36,9 @@ if [[ $arch == universal ]]; then
 else
   build "$arch" "$root/$name"
 fi
-COPYFILE_DISABLE=1 tar -czf "dist/plugin-$slug-$platform-$arch${extra:+-$extra}.tar.gz" -C "dist/$slug-stage" "org.bashes.$slug"
+archive="dist/plugin-$slug-$platform-$arch${extra:+-$extra}.tar.gz"
+tmp=$(mktemp "$archive.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+cp "plugins/$slug/manifest.json" "$root/"
+COPYFILE_DISABLE=1 tar -czf "$tmp" -C "dist/$slug-stage" "org.bashes.$slug"
+mv -f "$tmp" "$archive"
