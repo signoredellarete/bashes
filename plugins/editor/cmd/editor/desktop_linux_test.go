@@ -26,13 +26,13 @@ func TestDesktopRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 		entry := filepath.Join(root, "applications", editorAppID+".desktop")
+		png := filepath.Join(root, "icons/hicolor/256x256/apps", editorAppID+".png")
 		data, err := os.ReadFile(entry)
 		if err != nil || !strings.Contains(string(data), "NoDisplay=true\n") ||
 			!strings.Contains(string(data), "StartupWMClass=Bashes-remote-editor\n") ||
-			!strings.Contains(string(data), "Icon="+editorAppID+"\n") {
+			!strings.Contains(string(data), "Icon="+png+"\n") {
 			t.Fatalf("invalid desktop entry: %s (%v)", data, err)
 		}
-		png := filepath.Join(root, "icons/hicolor/256x256/apps", editorAppID+".png")
 		got, err := os.ReadFile(png)
 		if err != nil || !bytes.Equal(icon, got) {
 			t.Fatalf("missing or incorrect icon: %v", err)

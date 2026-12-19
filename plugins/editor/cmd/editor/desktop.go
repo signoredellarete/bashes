@@ -7,19 +7,23 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Wayland desktops match the GTK application ID to the desktop filename.
 const editorAppID = "bashes-remote-editor"
 
-const desktopEntry = `[Desktop Entry]
+func desktopEntry(png string) string {
+	escaped := strings.NewReplacer("\\", "\\\\", "\n", "\\n", "\r", "\\r", "\t", "\\t").Replace(png)
+	return `[Desktop Entry]
 Type=Application
 Name=Remote Editor
 NoDisplay=true
 Exec=/usr/bin/false
-Icon=` + editorAppID + `
+Icon=` + escaped + `
 StartupWMClass=Bashes-remote-editor
 `
+}
 
 func registerDesktopIcon(icon []byte) error {
 	base := os.Getenv("XDG_DATA_HOME")
@@ -34,7 +38,7 @@ func registerDesktopIcon(icon []byte) error {
 	if err := installDesktopFile(png, icon); err != nil {
 		return err
 	}
-	return installDesktopFile(filepath.Join(base, "applications", editorAppID+".desktop"), []byte(desktopEntry))
+	return installDesktopFile(filepath.Join(base, "applications", editorAppID+".desktop"), []byte(desktopEntry(png)))
 }
 
 func installDesktopFile(name string, data []byte) error {
