@@ -86,4 +86,22 @@ func TestSFTPSaveAndConflict(t *testing.T) {
 	if _, err := os.Stat(from); !os.IsNotExist(err) {
 		t.Fatal("old path still exists")
 	}
+	for _, invalid := range []string{dir, "relative", dir + "/../config", "/"} {
+		if err := r.DeleteFile(invalid, docs); err == nil {
+			t.Fatalf("accepted %q for deletion", invalid)
+		}
+	}
+	docs[name] = doc
+	if err := r.DeleteFile(name, docs); !errors.Is(err, ErrConflict) || docs[name] == nil {
+		t.Fatalf("expected a conflict for a modified file: %v", err)
+	}
+	if err := r.DeleteFile(to, docs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(to); !os.IsNotExist(err) || docs[to] != nil {
+		t.Fatal("deleted file or its draft still exists")
+	}
+	if _, err := r.Create(to, "new"); err != nil {
+		t.Fatal(err)
+	}
 }

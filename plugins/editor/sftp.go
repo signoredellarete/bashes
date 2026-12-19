@@ -17,6 +17,33 @@ import (
 // SFTPRemote uses the tab's dedicated client, never a Files transfer session.
 type SFTPRemote struct{ Client *sftp.Client }
 
+func (r SFTPRemote) DeleteFile(name string, documents map[string]*Document) error {
+	if !path.IsAbs(name) || path.Clean(name) != name || name == "/" {
+		return errors.New("invalid remote file path")
+	}
+	info, err := r.Client.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("only regular files can be deleted")
+	}
+	if doc := documents[name]; doc != nil {
+		current, err := r.ReadText(context.Background(), name, MaxDocumentBytes)
+		if err != nil {
+			return err
+		}
+		if current != doc.Original() {
+			return ErrConflict
+		}
+	}
+	if err := r.Client.Remove(name); err != nil {
+		return err
+	}
+	delete(documents, name)
+	return nil
+}
+
 // RenameFile keeps the open document's revision, so a later save still
 // detects changes made by another client before the rename.
 func (r SFTPRemote) RenameFile(from, to string, documents map[string]*Document) error {

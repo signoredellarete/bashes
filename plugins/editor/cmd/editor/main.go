@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/menu/keys"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	rt "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -48,6 +50,9 @@ var packageID = "org.bashes.editor"
 var packageVersion = "0.2.0"
 var windowTitle = "Bashes Editor"
 var previewRun string
+
+//go:embed editor.png
+var editorIcon []byte
 
 func (w *Window) AvailableUpdate() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -89,6 +94,12 @@ func (w *Window) ReadDocument(name string) (string, error) {
 }
 func (w *Window) WriteDocument(name, text string) error {
 	return w.WriteWorkbenchDocument(name, text, false, true)
+}
+
+func (w *Window) DeleteFile(name string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.remote.DeleteFile(name, w.documents)
 }
 
 func (w *Window) RenameFile(from, to string) error {
@@ -283,12 +294,14 @@ func run() error {
 				}
 			}
 		}
+		file.AddText("New Text File", keys.CmdOrCtrl("n"), command("workbench.action.files.newUntitledFile"))
 		file.AddText("Save", keys.CmdOrCtrl("s"), command("workbench.action.files.save"))
 		file.AddText("Save As…", keys.Combo("s", keys.CmdOrCtrlKey, keys.ShiftKey), command("workbench.action.files.saveAs"))
 		appMenu.Append(menu.EditMenu())
 		appMenu.Append(menu.WindowMenu())
 	}
 	return wails.Run(&options.App{Title: windowTitle, Menu: appMenu, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
+		Linux: &linux.Options{Icon: editorIcon, ProgramName: "bashes-remote-editor"},
 		OnDomReady: func(ctx context.Context) {
 			windowContext.Store(&ctx)
 			respond(req.ID, true)

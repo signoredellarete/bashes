@@ -2,6 +2,7 @@ import { initialize, getService, IWorkingCopyService, ICommandService, IWorkbenc
 import languages from '@codingame/monaco-vscode-languages-service-override';
 import textmate from '@codingame/monaco-vscode-textmate-service-override';
 import dialogs from '@codingame/monaco-vscode-dialogs-service-override';
+import models from '@codingame/monaco-vscode-model-service-override';
 import workingCopy from '@codingame/monaco-vscode-working-copy-service-override';
 import '@codingame/monaco-vscode-shellscript-default-extension';
 import '@codingame/monaco-vscode-python-default-extension';
@@ -23,7 +24,6 @@ import { updateBanner } from './update-check.js';
 
 async function start(){
  const api=window.go.main.Window, folderUri=URI.from({scheme:'sftp',path:await api.Home()});
- const unsupported=()=>{throw Error('Not supported in the Remote Editor preview')};
  registerCustomProvider('sftp',{
    capabilities:Caps.FileReadWrite|Caps.PathCaseSensitive,
    onDidChangeCapabilities:Event.None,onDidChangeFile:Event.None,watch:()=>({dispose(){}}),
@@ -32,10 +32,11 @@ async function start(){
    readFile:async uri=>new TextEncoder().encode(await api.ReadDocument(uri.path)),
    writeFile:async(uri,data,options)=>api.WriteWorkbenchDocument(uri.path,new TextDecoder('utf-8',{fatal:true}).decode(data),options.create,options.overwrite),
    rename:(from,to)=>api.RenameFile(from.path,to.path),
-   delete:unsupported,mkdir:unsupported
+   delete:uri=>api.DeleteFile(uri.path),
+   mkdir:()=>{throw Error('Creating remote folders is not supported')}
  });
  const container=document.querySelector('#workbench');container.replaceChildren();
- await initialize({...files(),...configuration(),...theme(),...languages(),...textmate(),...dialogs(),...workbench(),...explorer(),...workingCopy()},container,{
+ await initialize({...files(),...configuration(),...theme(),...languages(),...textmate(),...dialogs(),...workbench(),...explorer(),...workingCopy(),...models()},container,{
    workspaceProvider:{workspace:{folderUri},trusted:false,open:async()=>false},
    configurationDefaults:{'workbench.startupEditor':'none','telemetry.telemetryLevel':'off','workbench.editor.enablePreview':false,'window.menuBarVisibility':(await window.runtime.Environment()).platform==='darwin'?'hidden':'visible',
      'files.simpleDialog.enable':true,'files.autoSave':'off','files.hotExit':'off'}
