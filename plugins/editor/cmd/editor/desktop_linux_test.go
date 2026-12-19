@@ -28,6 +28,7 @@ func TestDesktopRegistration(t *testing.T) {
 		entry := filepath.Join(root, "applications", editorAppID+".desktop")
 		data, err := os.ReadFile(entry)
 		if err != nil || !strings.Contains(string(data), "NoDisplay=true\n") ||
+			!strings.Contains(string(data), "StartupWMClass=Bashes-remote-editor\n") ||
 			!strings.Contains(string(data), "Icon="+editorAppID+"\n") {
 			t.Fatalf("invalid desktop entry: %s (%v)", data, err)
 		}

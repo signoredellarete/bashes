@@ -18,7 +18,7 @@ Name=Remote Editor
 NoDisplay=true
 Exec=/usr/bin/false
 Icon=` + editorAppID + `
-StartupWMClass=` + editorAppID + `
+StartupWMClass=Bashes-remote-editor
 `
 
 func registerDesktopIcon(icon []byte) error {
