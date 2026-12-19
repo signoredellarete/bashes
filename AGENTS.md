@@ -63,9 +63,12 @@ packaging), consultare [le direttive plugin](docs/v2/PLUGIN_DEVELOPMENT.md).
 ## Preview build e release GitHub
 
 - Usare `.github/workflows/build-desktop.yml` per le build desktop eseguite da GitHub Actions.
-- Dopo ogni modifica completata su un feature o fix branch, avviare una preview build senza attendere una richiesta separata, salvo indicazione esplicita di non fare la build. Non creare tag o release.
-- Un normale push di un feature o fix branch non avvia il workflow: non dichiarare avviata la build finche' non e' stato applicato il trigger temporaneo descritto sotto.
-- Per avviare una preview build usando esclusivamente Git:
+- Dopo ogni modifica completata su un feature o fix branch, avviare automaticamente solo le preview pertinenti, salvo diversa indicazione esplicita. Non creare tag o release per le preview.
+  - Solo plugin (incluse icone, catalogo e packaging dedicati): avviare soltanto il workflow del plugin interessato. Verificare i filtri di branch e percorsi del workflow prima del push. Per Remote Editor usare `.github/workflows/editorv2-preview.yml`. Non modificare il trigger desktop.
+  - Core di Bashes o Plugin Manager: avviare la preview desktop. Se la modifica coinvolge anche un plugin o il contratto condiviso con il core, avviare anche la preview dei plugin interessati.
+  - Solo documentazione o direttive: nessuna build.
+- Un normale push di un feature o fix branch non avvia il workflow desktop: non dichiarare avviata la build desktop finche' non e' stato applicato il trigger temporaneo descritto sotto.
+- Per avviare una preview desktop usando esclusivamente Git:
   1. aggiungere temporaneamente il nome esatto del feature branch a `on.push.branches` in `build-desktop.yml`;
   2. creare un commit dedicato, normalmente `Trigger feature preview build`, e pusharlo sul feature branch;
   3. ripristinare immediatamente il workflow rimuovendo il feature branch;
