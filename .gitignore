@@ -9,3 +9,5 @@ frontend/node_modules/
 frontend/wailsjs/
 frontend/package.json.md5
 screenshots/
+/plugins/editor/cmd/editor/editor.png
+/plugins/editor/cmd/editor/icon_windows_*.syso

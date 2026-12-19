@@ -5,9 +5,10 @@ platform=${1:?OS}; arch=${2:?architecture}; extra=${3:-}
 slug=${4:-editor}
 root=dist/$slug-stage/org.bashes.$slug
 mkdir -p "$root/ui"
+(cd plugins/editorv2/icon && go run . "$platform" "$arch")
 npm ci --prefix "plugins/$slug" --ignore-scripts
 if [[ $slug == editorv2 ]]; then
-  cp plugins/editorv2/windows/Tabler-LICENSE "$root/"
+  cp plugins/editorv2/icon/Tabler-LICENSE "$root/"
   NODE_OPTIONS=--max-old-space-size=6144 npm run build --prefix plugins/editorv2
   cp -R plugins/editorv2/dist/. "$root/ui/"
 else

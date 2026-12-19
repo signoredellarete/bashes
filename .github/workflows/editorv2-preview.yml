@@ -3,7 +3,7 @@ on:
   push:
     branches: ['fix/remote-editor-*', 'feature/remote-editor-*']
     tags: ['editorv2-v*']
-    paths: ['plugins/editorv2/**', 'plugins/editor/**', 'internal/plugin/**', 'scripts/package-editor.sh', 'scripts/check-editor-package.mjs', '.github/workflows/editorv2-preview.yml']
+    paths: ['icons/remote-editor.png', 'plugins/editorv2/**', 'plugins/editor/**', 'internal/plugin/**', 'scripts/package-editor.sh', 'scripts/check-editor-package.mjs', '.github/workflows/editorv2-preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,10 +27,6 @@ jobs:
       - uses: actions/setup-node@v6
         with: {node-version: 24}
       - run: node --test plugins/editorv2/update-check.test.js
-      - name: Embed Remote Editor icon (Wails resource 3)
-        if: matrix.os == 'windows'
-        working-directory: plugins/editorv2/windows
-        run: go run . ${{ matrix.arch }}
       - if: matrix.os == 'linux'
         run: |
           sudo apt-get update

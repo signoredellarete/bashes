@@ -54,6 +54,8 @@ var previewRun string
 //go:embed editor.png
 var editorIcon []byte
 
+var setDockIcon = func() {}
+
 func (w *Window) AvailableUpdate() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
@@ -308,6 +310,7 @@ func run() error {
 	return wails.Run(&options.App{Title: windowTitle, Menu: appMenu, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
 		Linux: &linux.Options{Icon: editorIcon, ProgramName: editorAppID},
 		OnDomReady: func(ctx context.Context) {
+			setDockIcon()
 			windowContext.Store(&ctx)
 			respond(req.ID, true)
 			go func() {

@@ -18,7 +18,7 @@ func TestDesktopRegistration(t *testing.T) {
 		if root == "" {
 			root = filepath.Join(home, ".local", "share")
 		}
-		icon, err := os.ReadFile("editor.png")
+		icon, err := os.ReadFile("../../../../icons/remote-editor.png")
 		if err != nil {
 			t.Fatal(err)
 		}
