@@ -822,7 +822,7 @@ html.sorting-assigned-tag .tag-remove-zone {
 }
 
 #app.sidebar-collapsed .toolbar > button {
-  width: 100%;
+  width: var(--compact-card-width, 100%);
   min-height: 30px;
   padding: 0;
   overflow: hidden;

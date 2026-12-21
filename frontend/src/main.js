@@ -987,6 +987,9 @@ function applySidebarState() {
 function syncSidebarScrollbarInset() {
   const inset = sidebarListInset(hostsScroll.offsetWidth, hostsScroll.clientWidth);
   hostsScroll.style.setProperty('--hosts-scroll-inset', `${inset}px`);
+  if (state.sidebarCollapsed) {
+    app.style.setProperty('--compact-card-width', `${hostsScroll.clientWidth - inset}px`);
+  }
 }
 
 
