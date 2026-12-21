@@ -784,10 +784,11 @@ html.sorting-assigned-tag .tag-remove-zone {
 
 #app.sidebar-collapsed .brand {
   display: grid;
+  width: var(--compact-card-width, 100%);
   grid-template-columns: 1fr;
-  justify-items: start;
+  justify-items: center;
   gap: 8px;
-  padding: 4px 0 0 4px;
+  padding-top: 4px;
 }
 
 #app.sidebar-collapsed .brand img {
@@ -800,7 +801,7 @@ html.sorting-assigned-tag .tag-remove-zone {
 }
 
 #app.sidebar-collapsed .sidebar-toggle {
-  margin-left: 4px;
+  margin-left: 0;
 }
 
 #app.sidebar-collapsed .sidebar-toggle .ti {
