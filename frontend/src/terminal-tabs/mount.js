@@ -1,9 +1,12 @@
 import { mount } from 'svelte';
 import TerminalTabs from './TerminalTabs.svelte';
+import { syncTabScrollbar } from './scroll.js';
 
 export function mountTerminalTabs(target, callbacks) {
   let controller;
   let pendingData;
+  const observer = new ResizeObserver(() => syncTabScrollbar(target));
+  observer.observe(target);
   mount(TerminalTabs, {
     target,
     props: {
@@ -12,6 +15,10 @@ export function mountTerminalTabs(target, callbacks) {
         if (pendingData) controller.update(pendingData);
       },
       ...callbacks,
+      onrender(data) {
+        syncTabScrollbar(target);
+        callbacks.onrender?.(data);
+      },
     },
   });
   return {

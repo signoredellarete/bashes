@@ -46,9 +46,20 @@
   min-width: 0;
   gap: 6px;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
   border-bottom: 1px solid #232b33;
   background: #151a20;
   padding: 6px 8px 0;
+}
+
+.session-tabs::-webkit-scrollbar {
+  height: 8px;
+}
+
+.session-tabs::-webkit-scrollbar-thumb {
+  background: #647383;
+  border-radius: 4px;
 }
 
 .session-tab-wrap {
