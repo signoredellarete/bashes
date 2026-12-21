@@ -18,6 +18,66 @@ func (sender *keepAliveSender) SendRequest(string, bool, []byte) (bool, []byte, 
 	return err == nil, nil, err
 }
 
+func (sender *keepAliveSender) Close() error {
+	close(sender.results)
+	return nil
+}
+
+func TestKeepAliveStalledRequest(t *testing.T) {
+	sender := &keepAliveSender{calls: make(chan struct{}, 2), results: make(chan error)}
+	failure := make(chan error, 1)
+	go MonitorKeepAlive(context.Background(), sender, KeepAliveOptions{
+		Interval: time.Millisecond, Timeout: 20 * time.Millisecond,
+	}, func(err error) { failure <- err })
+	select {
+	case err := <-failure:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("unexpected failure: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stalled request did not time out")
+	}
+	select {
+	case <-sender.results:
+	default:
+		t.Fatal("transport was not closed")
+	}
+	select {
+	case <-sender.calls:
+	case <-time.After(time.Second):
+		t.Fatal("no keepalive request")
+	}
+	if len(sender.calls) != 0 {
+		t.Fatal("overlapping keepalive requests")
+	}
+}
+
+func TestKeepAliveCancelDuringRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sender := &keepAliveSender{calls: make(chan struct{}, 1), results: make(chan error)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		MonitorKeepAlive(ctx, sender, KeepAliveOptions{Interval: time.Millisecond}, func(err error) {
+			t.Errorf("unexpected failure on cancellation: %v", err)
+		})
+	}()
+	select {
+	case <-sender.calls:
+	case <-time.After(time.Second):
+		t.Fatal("no keepalive request")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("monitor blocked on cancellation")
+	}
+	// Normal shutdown owns the transport and releases the pending request.
+	_ = sender.Close()
+}
+
 func TestMonitorKeepAliveReportsConsecutiveFailureThreshold(t *testing.T) {
 	want := errors.New("connection lost")
 	sender := &keepAliveSender{
