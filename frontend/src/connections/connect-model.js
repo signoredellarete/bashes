@@ -13,6 +13,7 @@ export function connectPanelData({
   if (forcePassword) values.authMethod = 'password';
   return {
     resourceId: resource?.id ?? '',
+    displayName: resource?.hostname ?? '',
     summary: `${sessionCount > 0 ? 'New session: ' : ''}${resource?.user ?? ''}@${resource?.ip || resource?.hostname}:${resource?.port ?? 22}`,
     keyGroups: authKeyGroups(keys),
     keys,

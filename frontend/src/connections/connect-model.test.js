@@ -52,6 +52,7 @@ describe('connection authentication model', () => {
       forcePassword: true,
     })).toMatchObject({
       resourceId: 'host-1',
+      displayName: 'Host',
       summary: 'New session: root@10.0.0.2:2222',
       status: { message: 'Authentication failed', kind: 'error' },
       values: { authMethod: 'password' },

@@ -368,6 +368,10 @@
   transform: translateX(0);
 }
 
+.panel-header h3 {
+  overflow-wrap: anywhere;
+}
+
 .panel-header,
 .panel-actions {
   display: flex;

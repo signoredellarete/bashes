@@ -71,8 +71,8 @@
   <form id="connect-form" class="panel-card" onsubmit={submit}>
     <header class="panel-header">
       <div>
-        <p class="eyebrow">SSH</p>
-        <h3>Connect</h3>
+        <h3>{panel.displayName}</h3>
+        <p class="eyebrow">SSH · Connect</p>
       </div>
       <button class="close-panel" type="button" title="Close" aria-label="Close" onclick={onrequestclose}>{@html iconX}</button>
     </header>

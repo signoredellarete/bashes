@@ -82,8 +82,13 @@
   <form id="webapp-form" class="panel-card webapp-panel-card tag-editor-panel" onsubmit={submit}>
     <header class="panel-header">
       <div>
-        <p class="eyebrow">Web App</p>
-        <h3>{panel.title}</h3>
+        {#if panel.editId}
+          <h3>{panel.values.name}</h3>
+          <p class="eyebrow">{panel.title}</p>
+        {:else}
+          <p class="eyebrow">Web App</p>
+          <h3>{panel.title}</h3>
+        {/if}
       </div>
       <button class="close-panel" type="button" title="Close" aria-label="Close" onclick={onrequestclose}>{@html iconX}</button>
     </header>

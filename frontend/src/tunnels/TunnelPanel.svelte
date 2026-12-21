@@ -83,8 +83,8 @@
   <form id="tunnel-form" class="panel-card" onsubmit={submit}>
     <header class="panel-header">
       <div>
-        <p class="eyebrow">SSH Tunnel</p>
-        <h3>{mode.title}</h3>
+        <h3>{panel.resource?.hostname}</h3>
+        <p class="eyebrow">SSH Tunnel · {mode.title}</p>
       </div>
       <button class="close-panel" type="button" title="Close" aria-label="Close" onclick={onrequestclose}>{@html iconX}</button>
     </header>
