@@ -6,6 +6,7 @@ export function resourcePanelData({ mode = 'host', resourceType = '', parent = n
     : '';
   return {
     mode,
+    displayName: editing ? resource?.hostname : subsystem ? parent?.hostname : '',
     parentId: parent?.id ?? '',
     editId: editing ? resource?.id ?? '' : '',
     subsystem,

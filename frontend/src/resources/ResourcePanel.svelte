@@ -76,8 +76,8 @@
     <header class="panel-header resource-panel-header">
       <span class="resource-panel-heading-icon">{@html iconServer}</span>
       <div class="resource-panel-heading">
-        <h3>{panel.editId ? panel.values.hostname : panel.title}</h3>
-        <p>{panel.editId ? panel.title : 'SSH session'}</p>
+        <h3>{panel.displayName || panel.title}</h3>
+        <p>{panel.displayName ? panel.title : 'SSH session'}</p>
       </div>
       <button class="close-panel" type="button" title="Close" aria-label="Close" onclick={onrequestclose}>{@html iconX}</button>
     </header>

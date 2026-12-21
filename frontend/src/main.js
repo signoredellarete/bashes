@@ -269,7 +269,7 @@ app.innerHTML = `
       <div class="session-actions" aria-label="Connection actions">
         <div class="session-action-toolbar">
           <div class="session-action-group">
-            <button id="edit-resource" class="secondary icon-action" type="button" title="Connection settings" aria-label="Connection settings" disabled>${iconMarkup('settings')}</button>
+            <button id="edit-resource" class="secondary icon-action" type="button" title="Host settings" aria-label="Host settings" disabled>${iconMarkup('settings')}</button>
             <button id="header-add-subsystem" class="secondary icon-action" type="button" title="Add subsystem" aria-label="Add subsystem" disabled>${iconMarkup('subtask')}</button>
           </div>
           <div class="session-action-group">

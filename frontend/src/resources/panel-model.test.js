@@ -23,12 +23,22 @@ describe('resource panel model', () => {
     });
   });
 
+  it('shows the immediate parent name without prefilling the new subsystem', () => {
+    const parent = { id: 'vm-1', hostname: 'Lab VM', user: 'sid' };
+    expect(resourcePanelData({ mode: 'subsystem', parent })).toMatchObject({
+      displayName: 'Lab VM',
+      title: 'Add subsystem',
+      values: { hostname: '' },
+    });
+  });
+
   it('describes a nested subsystem edit', () => {
     const parent = { id: 'host-1', hostname: 'Host', ip: '10.0.0.1', user: 'root' };
     const resource = { id: 'vm-1', type: 'vm', hostname: 'VM', ip: '10.0.0.2', port: 2222, user: 'sid', tags: ['Lab'] };
     expect(resourcePanelData({ mode: 'edit', resourceType: 'vm', parent, resource })).toMatchObject({
       parentId: 'host-1',
       editId: 'vm-1',
+      displayName: 'VM',
       subsystem: true,
       title: 'Edit subsystem',
       submitLabel: 'Save changes',
