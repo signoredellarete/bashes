@@ -916,17 +916,18 @@ html.sorting-assigned-tag .tag-remove-zone {
 .app-tooltip {
   position: fixed;
   z-index: 30;
-  max-width: 320px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
   border: 1px solid #b9c1ca;
   border-radius: 6px;
   background: #f9fafb;
   box-shadow: 0 8px 22px rgba(16, 20, 24, 0.26);
   color: #1f2933;
-  overflow: hidden;
   padding: 7px 9px;
   pointer-events: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 .edit-context-menu {
