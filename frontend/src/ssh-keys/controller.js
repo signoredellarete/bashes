@@ -9,16 +9,18 @@ import {
 import { isLocalResource } from '../features/resources/model.js';
 import { isWebAppResource } from '../web-apps/model.js';
 import { keyInstallErrorMessage } from '../connections/messages.js';
+import { authValues } from '../connections/auth-model.js';
 
 export function createKeyController({ state, api, sshKeysPanel, findResource, withBusy, writeNotice, refreshHosts, installSSHKeyWithHostKeyPrompt, openConfirmModal, writeClipboard, restoreTerminalFocusAfterOverlay }) {
   let selectionRevision = 0;
-  async function loadKeys() {
+  async function loadKeys({ opening = false } = {}) {
     const inventory = await api.getSSHKeyInventory();
     state.keys = inventory.keys ?? [];
     state.keySources = inventory.sources ?? [];
-    const data = keysPanelData();
+    const data = keysPanelData(opening);
     state.selectedKeyValue = data.selectedValue;
-    sshKeysPanel.update(data);
+    if (opening) sshKeysPanel.open(data);
+    else sshKeysPanel.update(data);
     await renderSelectedKey();
   }
 
@@ -121,9 +123,7 @@ export function createKeyController({ state, api, sshKeysPanel, findResource, wi
     state.keyInstallEnabled = allowInstall;
 
     await loadKeySettings();
-    await loadKeys();
-    sshKeysPanel.open(keysPanelData());
-    await renderSelectedKey();
+    await loadKeys({ opening: true });
   }
 
   function closeKeysPanel() {
@@ -133,14 +133,16 @@ export function createKeyController({ state, api, sshKeysPanel, findResource, wi
     restoreTerminalFocusAfterOverlay();
   }
 
-  function keysPanelData() {
+  function keysPanelData(opening = false) {
     const selected = findResource(state.selectedId)?.resource;
     const installTarget = selected && !isLocalResource(selected) && !isWebAppResource(selected) ? selected : null;
     return sshKeysPanelData({
       keys: state.keys,
       sources: state.keySources,
       settings: state.keySettings,
-      selectedValue: state.selectedKeyValue,
+      selectedValue: opening && installTarget && state.keyInstallEnabled
+        ? authValues(installTarget, state.keys).keyChoice
+        : state.selectedKeyValue,
       installTarget,
       installEnabled: state.keyInstallEnabled,
     });

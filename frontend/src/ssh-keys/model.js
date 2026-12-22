@@ -65,7 +65,8 @@ export function keyGroups(keys, query = '') {
 
 export function sshKeysPanelData({ keys, sources, settings, selectedValue, installTarget, installEnabled } = {}) {
   const values = new Set((keys ?? []).map(keyChoiceValue));
-  const selection = values.has(selectedValue) ? selectedValue : (keys?.[0] ? keyChoiceValue(keys[0]) : '');
+  const fallback = installEnabled && installTarget ? '' : (keys?.[0] ? keyChoiceValue(keys[0]) : '');
+  const selection = values.has(selectedValue) ? selectedValue : fallback;
   return {
     keys: keys ?? [],
     sources: sources ?? [],

@@ -998,6 +998,7 @@ function syncSidebarScrollbarInset() {
 async function attachStartedSession(sessionID, resource, kind = 'ssh', replaceSessionID = '') {
   try {
     createSession(sessionID, resource, kind, replaceSessionID);
+    if (kind === 'ssh') state.retryKeys.delete(resource.id);
   } catch (error) {
     await apiStopSSHSession(sessionID).catch(() => {});
     const attachError = new Error(`Terminal UI initialization failed: ${error?.message ?? error}`);

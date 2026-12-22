@@ -7,6 +7,7 @@ export function createAppState({ terminalSettings, storage = globalThis.localSto
     keys: [],
     keySources: [],
     selectedKeyValue: '',
+    retryKeys: new Map(),
     keyInstallEnabled: true,
     keySettings: { customDirectory: '' },
     webAppBrowsers: [],

@@ -68,6 +68,7 @@ export function registerRuntimeEvents({
     if (event?.message) writeNotice(`${event.message} ${event.path ?? ''}`.trim());
   });
   on(events.databaseImported, async (event) => {
+    state.retryKeys?.clear();
     clearSessions();
     closeFileTransfers();
     state.selectedId = null;

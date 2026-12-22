@@ -19,6 +19,7 @@ export function createConnectionPanels({
       return;
     }
     await withBusy(async () => {
+      state.retryKeys.delete(resourceId);
       const target = `${selected.user}@${selected.ip || selected.hostname}:${selected.port}`;
       connectPanel.setStatus('', '');
       writeNotice(`Connecting to ${target} ...`);
@@ -32,6 +33,8 @@ export function createConnectionPanels({
         await refreshHosts();
         scheduleTerminalFit();
       } catch (error) {
+        if (input.keyName) state.retryKeys.set(resourceId, { method: 'key', keyName: input.keyName });
+        else if (input.privateKeyPath) state.retryKeys.set(resourceId, { method: 'path', privateKeyPath: input.privateKeyPath });
         const message = connectErrorMessage(error, selected);
         connectPanel.setStatus(message, 'error');
         writeNotice(message);
@@ -79,14 +82,15 @@ export function createConnectionPanels({
     const hasSavedPassword = await hasSavedPasswordFor(selected);
     const realSessionCount = realSessionsForResource(selected.id).length;
     if (reconnectId && state.activeSessionId !== reconnectId) return;
+    const retry = state.retryKeys.get(selected.id);
     connectPanel.open({ reconnectId, ...connectPanelData({
-      resource: selected,
+      resource: retry ? { ...selected, auth: retry } : selected,
       keys: state.keys,
       sessionCount: realSessionCount,
       hasSavedPassword,
       statusMessage,
       statusKind,
-      forcePassword: statusKind === 'error'
+      forcePassword: !retry && statusKind === 'error'
         && isAuthMessage(statusMessage)
         && (!selected.auth?.method || selected.auth.method === 'password'),
     }) });
