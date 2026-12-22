@@ -77,6 +77,7 @@ type WebApp struct {
 }
 
 type Host struct {
+	JumpHosts          []JumpHost `json:"jumpHosts,omitempty"`
 	ID                 string     `json:"id"`
 	Hostname           string     `json:"hostname"`
 	IP                 string     `json:"ip"`
@@ -89,6 +90,7 @@ type Host struct {
 }
 
 type Endpoint struct {
+	JumpHosts          []JumpHost   `json:"jumpHosts,omitempty"`
 	ID                 string       `json:"id"`
 	Type               ResourceType `json:"type"`
 	Hostname           string       `json:"hostname"`
@@ -162,6 +164,9 @@ func (s Store) Validate() error {
 		}
 	}
 
+	if err := ValidateJumpHosts(s.Hosts); err != nil {
+		return err
+	}
 	topLevelIDs := make(map[string]struct{}, len(s.Hosts)+len(s.WebApps))
 	for _, host := range s.Hosts {
 		topLevelIDs[host.ID] = struct{}{}

@@ -47,6 +47,7 @@ const (
 )
 
 type App struct {
+	jumpPrompts      sync.Map
 	editorMu         sync.Mutex
 	editorWindows    map[string]*plugin.Process
 	ctx              context.Context
@@ -128,6 +129,16 @@ func newAppWithPasswordStore(dataPath string, passwords credentials.Store) *App 
 	app.tunnelRuntime = tunnelruntime.NewService(
 		applicationService, authPreferences, sshKeyService, sshConnector, app.tunnels, app.now, app.handleTunnelEvent,
 	)
+	sshConnector.Jumps = &sshconnection.JumpServices{
+		Lookup: applicationService.Endpoint, Pin: applicationService.PinJumpHost, Prompt: app.promptJump,
+		Auth: func(node domain.Endpoint) (sshauth.Input, error) {
+			auth, err := authPreferences.Prepare(node, connectionauth.Input{})
+			if err != nil {
+				return sshauth.Input{}, err
+			}
+			return sshAuthInput(app.resolveSessionKeyPath(SSHSessionInput{Password: auth.Password, KeyName: auth.KeyName, PrivateKeyPath: auth.PrivateKeyPath})), nil
+		},
+	}
 	return app
 }
 
@@ -229,6 +240,7 @@ func (a *App) beginShutdown() {
 		a.lifecycleMu.Lock()
 		a.ctx = nil
 		a.lifecycleMu.Unlock()
+		a.jumpPrompts.Range(func(key, value any) bool { a.AnswerJumpPrompt(key.(string), false, ""); return true })
 		a.stopAllRuntimeConnections()
 	})
 }
@@ -325,6 +337,11 @@ func (a *App) DeleteResource(id string) error {
 	for _, webApp := range workspace.WebApps {
 		if _, referenced := resourceSet[webApp.GatewayResourceID]; referenced {
 			return fmt.Errorf("resource is used as gateway by web app %q", webApp.Name)
+		}
+	}
+	for _, host := range workspace.Hosts {
+		if err := checkJumpReferences(resourceSet, host.ID, host.Hostname, host.JumpHosts, host.Subsystems); err != nil {
+			return err
 		}
 	}
 	for _, resourceID := range resourceIDs {

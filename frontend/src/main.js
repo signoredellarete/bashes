@@ -53,6 +53,7 @@ import { mountAppOverlays } from './app/overlays/mount.js';
 import { mountResourcePanel } from './resources/mount.js';
 import { createResourceSaves } from './resources/save-controller.js';
 import { resourcePanelData } from './resources/panel-model.js';
+import JumpPrompt from './connections/JumpPrompt.svelte';
 import { mountSettingsPanel } from './settings/mount.js';
 import { createSettingsController } from './settings/controller.js';
 import { mount } from 'svelte';
@@ -429,6 +430,7 @@ const tagFilters = mountTagFilters(document.querySelector('#tag-filters-root'), 
   onclear: () => clearTagFilters(),
   onmode: (mode) => setTagFilterMode(mode),
 });
+mount(JumpPrompt, { target: document.body, props: { onRuntimeEvent, answer: backend.answerJumpPrompt } });
 const resourcePanel = mountResourcePanel(document.querySelector('#resource-panel-root'), {
   onsubmit: (submission) => submitResource(submission),
   oncreatetag: (name) => createResourceTag(name),
@@ -1069,6 +1071,7 @@ function schedulePointerDragOutline(event) {
 
 function openResourcePanel(mode, hostID = '') {
   resourcePanel.open(resourcePanelData({
+    hosts: state.hosts,
     mode,
     parent: mode === 'subsystem' ? findResource(hostID)?.resource : null,
     catalog: resourceTagCatalog(),
@@ -1080,6 +1083,7 @@ function openEditPanel() {
   if (!selected) return;
   resourcePanel.open(resourcePanelData({
     mode: 'edit',
+    hosts: state.hosts,
     resourceType: selected.type,
     parent: selected.parent,
     resource: selected.resource,

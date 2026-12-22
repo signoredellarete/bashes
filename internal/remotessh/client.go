@@ -43,6 +43,7 @@ type TerminalSize struct {
 }
 
 type ClientOptions struct {
+	Via           *ssh.Client
 	Target        Target
 	Credentials   Credentials
 	HostKeyPolicy HostKeyPolicy
@@ -56,6 +57,9 @@ func Dial(ctx context.Context, options ClientOptions) (*ssh.Client, error) {
 	}
 
 	deadline := connectionDeadline(ctx, config.Timeout)
+	if options.Via != nil {
+		return dialForwarded(ctx, deadline, options.Via, Address(options.Target), config)
+	}
 	dialer := net.Dialer{Timeout: config.Timeout, Deadline: deadline}
 	conn, err := dialer.DialContext(ctx, "tcp", Address(options.Target))
 	if err != nil {
@@ -92,6 +96,37 @@ func Dial(ctx context.Context, options ClientOptions) (*ssh.Client, error) {
 	}
 
 	return ssh.NewClient(sshConn, chans, reqs), nil
+}
+
+// SSH channel connections do not support SetDeadline. Interrupt a stuck
+// handshake by closing the private chain, not an interactive SSH session.
+func dialForwarded(ctx context.Context, deadline time.Time, via *ssh.Client, address string, config *ssh.ClientConfig) (*ssh.Client, error) {
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { via.Close() })
+	defer stop()
+	channel, err := via.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("forward to %s: %w", address, err)
+	}
+	conn, chans, reqs, err := ssh.NewClientConn(channel, address, config)
+	if err != nil {
+		return nil, fmt.Errorf("create ssh client: %w", err)
+	}
+	if !stop() {
+		conn.Close()
+		return nil, ctx.Err()
+	}
+	return ssh.NewClient(&forwardedConn{Conn: conn, via: via}, chans, reqs), nil
+}
+
+type forwardedConn struct {
+	ssh.Conn
+	via *ssh.Client
+}
+
+func (c *forwardedConn) Close() error {
+	return c.via.Close()
 }
 
 func connectionDeadline(ctx context.Context, timeout time.Duration) time.Time {

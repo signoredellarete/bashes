@@ -55,6 +55,8 @@ Web App cards sit in the sidebar alongside your hosts and hold an internal HTTP/
 
 ### SSH and security
 
+- In Host settings, choose **Via jump host** to route SSH through saved nodes or `user@host[:port]` addresses. Hops run from top to bottom; saved nodes include their own routes (eight hops total). Jump passwords entered at connection time are not exported or saved.
+
 - Authentication via password, SSH agent, default keys, an explicit key path, Bashes-generated keys, or keys found in the system or a custom key directory
 - Optional password storage in the OS credential store: macOS Keychain, Windows Credential Manager, or a Secret Service-compatible Linux keyring
 - Ed25519 key generation and public key installation on a remote host or subsystem

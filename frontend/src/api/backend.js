@@ -21,6 +21,7 @@ const METHOD_NAMES = Object.freeze({
   reorderTopLevel: 'ReorderTopLevel',
   deleteResource: 'DeleteResource',
   startSSHSession: 'StartSSHSession',
+  answerJumpPrompt: 'AnswerJumpPrompt',
   hasSavedPassword: 'HasSavedPassword',
   startLocalSession: 'StartLocalSession',
   writeSSHSession: 'WriteSSHSession',
@@ -173,6 +174,7 @@ function createDemoClient({ storage, getSessionTerminal, getWebAppRuntime, listW
     },
     async addHost(input) {
       const host = {
+        jumpHosts: input.jumpHosts ?? [],
         id: `host-${Date.now()}`,
         hostname: input.hostname,
         ip: input.ip,
@@ -207,6 +209,7 @@ function createDemoClient({ storage, getSessionTerminal, getWebAppRuntime, listW
       if (!parent) throw new Error(`Resource ${parentID} not found`);
       if (!parent.subsystems) parent.subsystems = [];
       const subsystem = {
+        jumpHosts: input.jumpHosts ?? [],
         id: `${input.type}-${Date.now()}`,
         type: input.type,
         hostname: input.hostname,
@@ -224,6 +227,7 @@ function createDemoClient({ storage, getSessionTerminal, getWebAppRuntime, listW
       if (!resource || store.webApps.includes(resource)) throw new Error(`Resource ${id} not found`);
       if (resource.type) resource.type = input.type;
       resource.hostname = input.hostname;
+      resource.jumpHosts = input.jumpHosts ?? [];
       resource.ip = input.ip;
       resource.port = input.port;
       resource.user = input.user;

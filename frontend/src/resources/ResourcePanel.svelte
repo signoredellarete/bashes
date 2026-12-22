@@ -3,6 +3,7 @@
   import iconServer from '@tabler/icons/outline/server-2.svg?raw';
   import iconX from '@tabler/icons/outline/x.svg?raw';
   import TagEditor from '../tags/TagEditor.svelte';
+  import JumpHosts from './JumpHosts.svelte';
   import { canonicalTag } from '../resource-tags.js';
   import { normalizeTagSelection } from '../tags/editor-model.js';
 
@@ -16,9 +17,11 @@
   let catalog = $state([]);
   let editorKey = $state(0);
   let hostnameInput = $state();
+  let jumps = $state([]);
 
   async function open(data = {}) {
     panel = data;
+    jumps = (data.jumpHosts ?? []).map(hop => ({ ...hop }));
     values = { ...data.values, tags: normalizeTagSelection(data.values?.tags) };
     catalog = data.catalog ?? [];
     editorKey += 1;
@@ -58,6 +61,7 @@
       editId: panel.editId,
       input: {
         hostname: values.hostname.trim(),
+        jumpHosts: jumps.map(hop => hop.resourceId ? { resourceId: hop.resourceId } : { address: hop.address.trim() }),
         ip: values.ip.trim(),
         port: Number.parseInt(String(values.port), 10),
         user: values.user.trim(),
@@ -98,6 +102,9 @@
         <span>Display name</span>
         <input bind:this={hostnameInput} bind:value={values.hostname} name="hostname" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required />
       </label>
+      {#key editorKey}
+        <JumpHosts choices={panel.choices ?? []} bind:jumps />
+      {/key}
       <div class="resource-endpoint-grid">
         <label>
           <span>Hostname / IP</span>

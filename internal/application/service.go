@@ -20,12 +20,13 @@ type Service struct {
 }
 
 type EndpointInput struct {
-	Hostname string              `json:"hostname"`
-	IP       string              `json:"ip"`
-	Port     int                 `json:"port"`
-	User     string              `json:"user"`
-	Tags     []string            `json:"tags,omitempty"`
-	Type     domain.ResourceType `json:"type,omitempty"`
+	JumpHosts []domain.JumpHost   `json:"jumpHosts,omitempty"`
+	Hostname  string              `json:"hostname"`
+	IP        string              `json:"ip"`
+	Port      int                 `json:"port"`
+	User      string              `json:"user"`
+	Tags      []string            `json:"tags,omitempty"`
+	Type      domain.ResourceType `json:"type,omitempty"`
 }
 
 type WebAppInput struct {
@@ -103,6 +104,7 @@ func (s *Service) Endpoint(id string) (domain.Endpoint, error) {
 				User:               host.User,
 				Tags:               append([]string(nil), host.Tags...),
 				HostKeyFingerprint: host.HostKeyFingerprint,
+				JumpHosts:          host.JumpHosts,
 				Auth:               host.Auth,
 			}, nil
 		}
@@ -255,6 +257,7 @@ func (s *Service) AddHost(input EndpointInput) (domain.Host, error) {
 	}
 
 	host := domain.Host{
+		JumpHosts:  updatedJumps(nil, input.JumpHosts),
 		Hostname:   strings.TrimSpace(input.Hostname),
 		IP:         strings.TrimSpace(input.IP),
 		Port:       input.Port,
@@ -386,6 +389,7 @@ func (s *Service) AddSubsystem(hostID string, input EndpointInput) (domain.Endpo
 	}
 
 	subsystem := domain.Endpoint{
+		JumpHosts:  updatedJumps(nil, input.JumpHosts),
 		Type:       input.Type,
 		Hostname:   strings.TrimSpace(input.Hostname),
 		IP:         strings.TrimSpace(input.IP),
@@ -413,6 +417,21 @@ func (s *Service) AddSubsystem(hostID string, input EndpointInput) (domain.Endpo
 	return subsystem, nil
 }
 
+// Only the SSH verification flow can set fingerprints. An edit form may
+// have been opened before the most recent connection established trust.
+func updatedJumps(old, next []domain.JumpHost) []domain.JumpHost {
+	for i, j := range next {
+		next[i].Fingerprint = ""
+		for _, prev := range old {
+			if j.Address != "" && j.Address == prev.Address {
+				next[i].Fingerprint = prev.Fingerprint
+				break
+			}
+		}
+	}
+	return next
+}
+
 func (s *Service) UpdateResource(id string, input EndpointInput) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -436,6 +455,7 @@ func (s *Service) UpdateResource(id string, input EndpointInput) error {
 			data.Hosts[i].IP = strings.TrimSpace(input.IP)
 			data.Hosts[i].Port = input.Port
 			data.Hosts[i].User = strings.TrimSpace(input.User)
+			data.Hosts[i].JumpHosts = updatedJumps(data.Hosts[i].JumpHosts, input.JumpHosts)
 			if input.Tags != nil {
 				data.Hosts[i].Tags = domain.NormalizeTags(input.Tags)
 				data.Tags = domain.MergeTags(data.Tags, data.Hosts[i].Tags)
@@ -456,6 +476,7 @@ func (s *Service) UpdateResource(id string, input EndpointInput) error {
 		subsystem.IP = strings.TrimSpace(input.IP)
 		subsystem.Port = input.Port
 		subsystem.User = strings.TrimSpace(input.User)
+		subsystem.JumpHosts = updatedJumps(subsystem.JumpHosts, input.JumpHosts)
 		if input.Tags != nil {
 			subsystem.Tags = domain.NormalizeTags(input.Tags)
 			data.Tags = domain.MergeTags(data.Tags, subsystem.Tags)
@@ -702,6 +723,57 @@ func (s *Service) SetResourceAuth(id string, auth domain.Auth) error {
 	}
 
 	return fmt.Errorf("resource %q not found", id)
+}
+
+// PinJumpHost only updates the hop that was actually verified, even if the
+// settings panel was saved while the authentication dialog was open.
+func (s *Service) PinJumpHost(hop domain.Hop, fingerprint string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := s.store.Load()
+	if err != nil {
+		return err
+	}
+	id := hop.Endpoint.ID
+	if id == "" {
+		id = hop.Owner
+	}
+	var jumps []domain.JumpHost
+	var pin *string
+	var name, ip string
+	var port int
+	for i := range data.Hosts {
+		h := &data.Hosts[i]
+		if h.ID == id {
+			jumps, pin, name, ip, port = h.JumpHosts, &h.HostKeyFingerprint, h.Hostname, h.IP, h.Port
+			break
+		}
+	}
+	if sub := findSubsystemByID(data.Hosts, id); sub != nil {
+		jumps, pin, name, ip, port = sub.JumpHosts, &sub.HostKeyFingerprint, sub.Hostname, sub.IP, sub.Port
+	}
+	changed := errors.New("jump host changed during login; please reconnect")
+	if pin == nil {
+		return changed
+	}
+	if hop.Endpoint.ID == "" {
+		if hop.Index >= len(jumps) {
+			return changed
+		}
+		j := &jumps[hop.Index]
+		current, err := j.ManualEndpoint()
+		if err != nil || current.Hostname != hop.Endpoint.Hostname || current.Port != hop.Endpoint.Port || current.User != hop.Endpoint.User {
+			return changed
+		}
+		pin = &j.Fingerprint
+	} else if name != hop.Endpoint.Hostname || ip != hop.Endpoint.IP || port != hop.Endpoint.Port {
+		return changed
+	}
+	if *pin != "" && *pin != fingerprint {
+		return changed
+	}
+	*pin = fingerprint
+	return s.store.Save(data)
 }
 
 func (s *Service) SetResourceHostKeyFingerprint(id string, fingerprint string) error {

@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { resourcePanelData } from './panel-model.js';
 
 describe('resource panel model', () => {
+  it('offers nested jump hosts by stable ID and excludes the edited node', () => {
+    const vm = { id: 'vm', hostname: 'VM', ip: 'guest', user: 'sid', port: 2222 };
+    const host = { id: 'server', hostname: 'Host', subsystems: [vm], jumpHosts: [{ resourceId: 'vm' }] };
+    const panel = resourcePanelData({ mode: 'edit', resourceType: 'host', resource: host, hosts: [host] });
+    expect(panel.choices).toEqual([{ id: 'vm', label: 'VM (sid@guest:2222)' }]);
+    expect(panel.jumpHosts).toEqual(host.jumpHosts);
+  });
   it('builds defaults for a new host', () => {
     expect(resourcePanelData()).toMatchObject({
       mode: 'host',
