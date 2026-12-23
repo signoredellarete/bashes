@@ -53,6 +53,7 @@ var (
 )
 
 type Manifest struct {
+	Action        *Action           `json:"-"`
 	SchemaVersion int               `json:"schemaVersion"`
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
@@ -71,7 +72,37 @@ func LoadManifest(pluginDir string) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("open plugin manifest: %w", err)
 	}
 	defer file.Close()
-	return readManifest(file)
+	m, err := readManifest(file)
+	if err != nil {
+		return Manifest{}, err
+	}
+	// API 1 clients reject unknown manifest fields, but ignore sidecars.
+	f, err := os.Open(filepath.Join(pluginDir, "action.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return Manifest{}, errors.New("invalid plugin action file")
+	}
+	decoder := json.NewDecoder(io.LimitReader(f, 4096))
+	decoder.DisallowUnknownFields()
+	var action Action
+	if err := decoder.Decode(&action); err != nil {
+		return Manifest{}, err
+	}
+	if err := ensureJSONEOF(decoder); err != nil {
+		return Manifest{}, err
+	}
+	if err := action.validate(m); err != nil {
+		return Manifest{}, err
+	}
+	m.Action = &action
+	return m, nil
 }
 
 func readManifest(r io.Reader) (Manifest, error) {

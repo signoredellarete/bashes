@@ -10,7 +10,7 @@ export function createConnectionPanels({
   attachStartedSession, refreshHosts, scheduleTerminalFit, tunnelForResource, renderTunnelStatus, startSSHTunnelWithHostKeyPrompt,
   storage, renderSidebar, loadKeys, hasSavedPasswordFor, realSessionsForResource, restoreTerminalFocusAfterOverlay, loadTunnels,
 }) {
-  async function submitConnect({ resourceId, input, reconnectId }) {
+  async function submitConnect({ resourceId, input, reconnectId, action }) {
     const selected = findResource(resourceId)?.resource;
     if (!selected) return;
     if (isLocalResource(selected)) {
@@ -24,6 +24,12 @@ export function createConnectionPanels({
       connectPanel.setStatus('', '');
       writeNotice(`Connecting to ${target} ...`);
       try {
+        if (action) {
+          await action.run(input);
+          closeConnectPanel();
+          await refreshHosts();
+          return;
+        }
         const sessionID = await startSSHSessionWithHostKeyPrompt({
           ...input,
           resourceId: selected.id,
@@ -70,7 +76,7 @@ export function createConnectionPanels({
     });
   }
 
-  async function openConnectPanel(statusMessage = '', statusKind = '', reconnectId = '') {
+  async function openConnectPanel(statusMessage = '', statusKind = '', reconnectId = '', action = null) {
     const selected = findResource(state.selectedId)?.resource;
     if (!selected) return;
     if (isLocalResource(selected)) {
@@ -83,7 +89,7 @@ export function createConnectionPanels({
     const realSessionCount = realSessionsForResource(selected.id).length;
     if (reconnectId && state.activeSessionId !== reconnectId) return;
     const retry = state.retryKeys.get(selected.id);
-    connectPanel.open({ reconnectId, ...connectPanelData({
+    connectPanel.open({ reconnectId, action, ...connectPanelData({
       resource: retry ? { ...selected, auth: retry } : selected,
       keys: state.keys,
       sessionCount: realSessionCount,

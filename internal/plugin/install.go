@@ -125,6 +125,10 @@ func (r *Registry) Install(o Offer, data []byte) error {
 		// Do not change consent on a failed install. Ask for explicit disablement
 		// before updating if the previous permission grant is insufficient.
 		if item.Enabled {
+			if action := m.ToolbarAction(); action != nil && action.Connection != "none" &&
+				(item.Action == nil || item.Action.Connection == "none" || (item.Action.Connection == "existing" && action.Connection == "on-demand")) {
+				return errors.New("new SSH access requested: disable the current plugin, update it, then enable it again")
+			}
 			known := stringSet(item.Permissions)
 			if !item.Available {
 				return errors.New("disable the missing plugin before reinstalling")

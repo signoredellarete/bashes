@@ -51,6 +51,7 @@
     event.preventDefault();
     if (busy) return;
     onsubmit?.({
+      action: panel.action,
       reconnectId: panel.reconnectId,
       resourceId: panel.resourceId,
       input: {
@@ -72,7 +73,7 @@
     <header class="panel-header">
       <div>
         <h3>{panel.displayName}</h3>
-        <p class="eyebrow">SSH · Connect</p>
+        <p class="eyebrow">SSH · {panel.action?.name ?? 'Connect'}</p>
       </div>
       <button class="close-panel" type="button" title="Close" aria-label="Close" onclick={onrequestclose}>{@html iconX}</button>
     </header>

@@ -24,6 +24,7 @@ export function createConnectionPrompts({ confirm, startSSH, startTunnel, instal
   }
 
   return {
+    withHostKeyPrompt: (operation, input, resource) => run(operation, input, resource, 'Trust and continue'),
     startSSHSessionWithHostKeyPrompt: (input, resource, label = 'Trust and continue') => run(startSSH, input, resource, label),
     startSSHTunnelWithHostKeyPrompt: (input, resource) => run(startTunnel, input, resource, 'Trust and start tunnel', true),
     installSSHKeyWithHostKeyPrompt: (input, resource) => run(installKey, input, resource, 'Trust and install key'),

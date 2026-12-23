@@ -5,7 +5,7 @@ function safeText(value) {
   return String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export function createSessionLifecycle({ state, terminals, output, files, stopNative, confirmStop, notify, refresh }) {
+export function createSessionLifecycle({ state, terminals, output, files, pluginActive = () => false, stopNative, confirmStop, notify, refresh }) {
   function dispose(session) {
     files.forgetTab(session.resourceId, session.id);
     removeSession(state, session.id);
@@ -73,7 +73,7 @@ export function createSessionLifecycle({ state, terminals, output, files, stopNa
 
   function clearPending(exceptResourceId) {
     for (const session of state.sessions.values()) {
-      if (session.pending && session.resourceId !== exceptResourceId && !files.hasTab(session.id)) dispose(session);
+      if (session.pending && session.resourceId !== exceptResourceId && !files.hasTab(session.id) && !pluginActive(session)) dispose(session);
     }
   }
 

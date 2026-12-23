@@ -15,7 +15,7 @@ func TestEditorBridgeAuthenticatesAndRelaysOneChannel(t *testing.T) {
 	remote, peer := net.Pipe()
 	defer peer.Close()
 	done := make(chan struct{})
-	go func() { bridgeEditor(l, remote, "secret"); close(done) }()
+	go func() { bridgeSFTP(l, remote, "secret"); close(done) }()
 	dial := func() net.Conn {
 		c, err := net.DialTimeout("tcp4", l.Addr().String(), time.Second)
 		if err != nil {

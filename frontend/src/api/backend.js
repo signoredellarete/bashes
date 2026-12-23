@@ -37,7 +37,7 @@ const METHOD_NAMES = Object.freeze({
   listOnlinePlugins: 'ListOnlinePlugins',
   installOnlinePlugin: 'InstallOnlinePlugin',
   uninstallPlugin: 'UninstallPlugin',
-  openEditor: 'OpenEditor',
+  openPluginWindow: 'OpenPluginWindow',
   setPluginEnabled: 'SetPluginEnabled',
   launchWebApp: 'LaunchWebApp',
   stopWebAppTunnel: 'StopWebAppTunnel',

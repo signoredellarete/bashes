@@ -208,7 +208,77 @@ func TestDialResourceAuthenticatesWithSystemAndExplicitKeys(t *testing.T) {
 	}
 }
 
-func startPublicKeyTestServer(t *testing.T, acceptedKey ssh.PublicKey) (string, int, func() error) {
+func TestPluginOnDemandWithoutTerminal(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(priv, "plugin test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "key")
+	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp(filepath.Join(dir, "hosts.json"))
+	ip, port, wait := startPublicKeyTestServer(t, key, func(c ssh.NewChannel) {
+		ch, requests, err := c.Accept()
+		if err != nil {
+			return
+		}
+		defer ch.Close()
+		req := <-requests
+		if req == nil {
+			return
+		}
+		valid := req.Type == "subsystem" && bytes.Equal(req.Payload, ssh.Marshal(struct{ Name string }{"sftp"}))
+		req.Reply(valid, nil)
+		if valid {
+			io.Copy(ch, ch)
+		}
+	})
+	input := applicationEndpoint("plugin", ip)
+	input.Port = port
+	host, err := app.AddHost(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := SSHSessionInput{ResourceID: host.ID, PrivateKeyPath: path, AcceptHostKey: true}
+	if _, _, err := app.pluginSFTP("existing", "", auth); err == nil {
+		t.Fatal("existing mode must not dial")
+	}
+	params, closeChannel, err := app.pluginSFTP("on-demand", "", auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeChannel()
+	if len(params) != 2 || len(app.sessions.IDsForResource(host.ID)) != 0 {
+		t.Fatal("unexpected plugin payload or shell")
+	}
+	conn, err := net.DialTimeout("tcp", params["address"], time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	io.WriteString(conn, params["token"]+"OK")
+	var reply [2]byte
+	if _, err := io.ReadFull(conn, reply[:]); err != nil || string(reply[:]) != "OK" {
+		t.Fatalf("SFTP bridge: %v %q", err, reply)
+	}
+	closeChannel()
+	if err := wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startPublicKeyTestServer(t *testing.T, acceptedKey ssh.PublicKey, handlers ...func(ssh.NewChannel)) (string, int, func() error) {
 	t.Helper()
 	_, hostPrivateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -260,6 +330,10 @@ func startPublicKeyTestServer(t *testing.T, acceptedKey ssh.PublicKey) (string, 
 		go ssh.DiscardRequests(requests)
 		go func() {
 			for channel := range channels {
+				if len(handlers) > 0 {
+					go handlers[0](channel)
+					continue
+				}
 				_ = channel.Reject(ssh.UnknownChannelType, "test server does not accept channels")
 			}
 		}()

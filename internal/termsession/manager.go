@@ -63,21 +63,25 @@ type Manager struct {
 }
 
 // OpenSFTPChannel borrows the authenticated transport, not the terminal PTY.
-func (m *Manager) OpenSFTPChannel(id string) (ssh.Channel, error) {
+func (m *Manager) OpenSFTPChannel(id, resourceID string) (ssh.Channel, error) {
 	s, err := m.session(id)
 	if err != nil {
 		return nil, err
 	}
 	client, ok := s.client.(*ssh.Client)
-	if !ok || s.kind != KindSSH {
+	if !ok || s.kind != KindSSH || s.resourceID != resourceID {
 		return nil, errors.New("an active SSH session is required")
 	}
+	return OpenSFTPChannel(client)
+}
+
+func OpenSFTPChannel(client *ssh.Client) (ssh.Channel, error) {
 	ch, requests, err := client.OpenChannel("session", nil)
 	if err != nil {
 		return nil, err
 	}
 	go ssh.DiscardRequests(requests)
-	ok, err = ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"}))
+	ok, err := ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"}))
 	if err != nil || !ok {
 		ch.Close()
 		return nil, errors.New("remote server refused the SFTP subsystem")

@@ -16,7 +16,40 @@ org.bashes.example/
     example-windows-arm64.exe
 ```
 
-Example manifest:
+## Toolbar action
+
+Ship optional `action.json` beside `manifest.json`. Older API 1 hosts ignore
+this file but reject unknown manifest fields. Example:
+
+```json
+{
+  "placement": "session-toolbar",
+  "context": "ssh",
+  "instance": "tab",
+  "icon": "file-code",
+  "connection": "on-demand",
+  "requiresHint": "Connect via SSH first",
+  "badge": true
+}
+```
+
+Only available, enabled plugins appear. Context is `local` or `ssh`; icons
+are names from the bundled toolbar set (fallback: file-text). One window per
+tab; the optional badge means open. The process must acknowledge `open` and
+`focus` with true. No action means no button, except legacy remote-editor
+packages which default to the example above.
+
+- `none`: open with an empty object, without network access from the host.
+- `existing`: disable until SSH connects, showing requiresHint if provided.
+- `on-demand`: borrow the tab's SSH connection or authenticate a dedicated
+  connection without a shell. Only dedicated connections close with the plugin.
+
+Both SSH modes require SSH context, network.connect and the sftp or
+remote-editor capability. The open payload contains only a loopback address
+and a one-use token. Write the ASCII token first, then speak SFTP. No raw
+credentials or terminal stream are shared.
+
+## Example manifest
 
 ```json
 {

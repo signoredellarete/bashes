@@ -1,0 +1,8 @@
+{
+  "placement": "session-toolbar",
+  "context": "ssh",
+  "icon": "file-code",
+  "connection": "on-demand",
+  "instance": "tab",
+  "badge": true
+}
