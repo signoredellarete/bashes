@@ -69,6 +69,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with: {fetch-depth: 0}
       - uses: actions/download-artifact@v7
         with: {pattern: 'plugin-editorv2-*', path: packages, merge-multiple: true}
       - name: Sign, verify and publish all platforms
@@ -90,4 +91,5 @@ jobs:
             openssl pkeyutl -sign -rawin -inkey "$key" -in "$file" -out "$file.sig"
             openssl pkeyutl -verify -rawin -pubin -inkey "$key.pub" -in "$file" -sigfile "$file.sig"
           done
-          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "Remote Editor ${GITHUB_REF_NAME#editorv2-v}" --notes "Remote Editor for macOS, Windows and Linux."
+          notes="$(git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)')"
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "Remote Editor ${GITHUB_REF_NAME#editorv2-v}" --notes "${notes:-Remote Editor for macOS, Windows and Linux.}"

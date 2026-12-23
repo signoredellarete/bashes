@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-23
+
+### Added
+
+- Open Remote Editor without starting a terminal. Bashes reuses the active SSH connection or opens a dedicated one on demand.
+- Plugins can declare toolbar actions, connection requirements and per-tab window badges.
+
 ## [2.1.0] - 2026-12-23
 
 ### Added
@@ -173,7 +180,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release history before 1.6.0 remains available in the Git tags and commit history.
 
-[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/signoredellarete/bashes/releases/tag/v2.1.1
 [2.1.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.1.0
 [2.0.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.0.0
 [1.7.7]: https://github.com/signoredellarete/bashes/releases/tag/v1.7.7
