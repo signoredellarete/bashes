@@ -1,4 +1,8 @@
-import { initialize, getService, IWorkingCopyService, ICommandService, IWorkbenchLayoutService, INotificationService } from '@codingame/monaco-vscode-api';
+import { initialize, getService, IWorkingCopyService, ICommandService, IWorkbenchLayoutService, INotificationService, IStorageService, IExtensionService, IEditorService } from '@codingame/monaco-vscode-api';
+import { StorageScope, StorageTarget } from '@codingame/monaco-vscode-api/vscode/vs/platform/storage/common/storage';
+import { Registry } from '@codingame/monaco-vscode-api/vscode/vs/platform/registry/common/platform';
+import { Extensions } from '@codingame/monaco-vscode-api/vscode/vs/platform/quickinput/common/quickAccess';
+import { filePicker } from './file-search.js';
 import languages from '@codingame/monaco-vscode-languages-service-override';
 import textmate from '@codingame/monaco-vscode-textmate-service-override';
 import dialogs from '@codingame/monaco-vscode-dialogs-service-override';
@@ -48,6 +52,21 @@ async function start(){
  const layout=await getService(IWorkbenchLayoutService);
  new ResizeObserver(()=>layout.layout()).observe(container);
  const commands=await getService(ICommandService), notices=await getService(INotificationService);
+ const storage=await getService(IStorageService);
+ const extensions=await getService(IExtensionService);
+ void extensions.whenInstalledExtensionsRegistered().then(() =>
+   storage.store('workbench.activity.showAccounts',false,StorageScope.PROFILE,StorageTarget.USER));
+ const editors=await getService(IEditorService);
+ Registry.as(Extensions.Quickaccess).registerQuickAccessProvider({
+   prefix:'', placeholder:'Search remote files by name', helpEntries:[],
+   ctor:class {
+     provide(picker) {
+       return filePicker(picker, folderUri.path, dir=>api.List(dir),
+         path=>editors.openEditor({resource:folderUri.with({path}),options:{pinned:true}}),
+         error=>notices.error(String(error)));
+     }
+   }
+ });
  window.runtime.EventsOn('editor:file-command',command=>commands.executeCommand(command).catch(error=>notices.error(String(error))));
  const check=updateBanner(()=>api.AvailableUpdate(),document.querySelector('#update'));
  window.runtime.EventsOn('editor:invoked',check);

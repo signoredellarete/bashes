@@ -305,6 +305,7 @@ func run() error {
 		file.AddText("Save", keys.CmdOrCtrl("s"), command("workbench.action.files.save"))
 		file.AddText("Save As…", keys.Combo("s", keys.CmdOrCtrlKey, keys.ShiftKey), command("workbench.action.files.saveAs"))
 		appMenu.Append(menu.EditMenu())
+		appMenu.AddSubmenu("Go").AddText("Go to File…", keys.CmdOrCtrl("p"), command("workbench.action.quickOpen"))
 		appMenu.Append(menu.WindowMenu())
 	}
 	return wails.Run(&options.App{Title: windowTitle, Menu: appMenu, Width: 1000, Height: 720, AssetServer: &assetserver.Options{Assets: os.DirFS("ui")}, Bind: []interface{}{w},
