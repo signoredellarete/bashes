@@ -25,6 +25,15 @@ describe('SSH keys panel model', () => {
     expect(installInputForKey(keys[1])).toMatchObject({ privateKeyPath: '/home/user/.ssh/id_ed25519' });
   });
 
+  it('identifies automatic authentication only for contextual SSH keys', () => {
+    for (const method of [undefined, 'agent', 'password', 'key', 'path']) {
+      const installTarget = { auth: method ? { method } : undefined };
+      const data = sshKeysPanelData({ installTarget, installEnabled: true });
+      expect(data.installTarget.automaticAuth).toBe(!method || method === 'agent');
+      expect(sshKeysPanelData({ installTarget, installEnabled: false }).installTarget).toBeNull();
+    }
+  });
+
   it('keeps a valid selection and exposes an optional install target', () => {
     const data = sshKeysPanelData({
       keys,

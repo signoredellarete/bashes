@@ -75,6 +75,7 @@ export function sshKeysPanelData({ keys, sources, settings, selectedValue, insta
     installTarget: installEnabled && installTarget ? {
       id: installTarget.id,
       name: installTarget.hostname,
+      automaticAuth: !installTarget.auth?.method || installTarget.auth.method === 'agent',
       label: `${installTarget.user}@${installTarget.ip || installTarget.hostname}:${installTarget.port}`,
     } : null,
   };

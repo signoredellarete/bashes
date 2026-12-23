@@ -187,6 +187,9 @@
         <div>
           <h3 id="keys-panel-title">{data.installTarget?.name || 'SSH Keys'}</h3>
           <p>{data.installTarget ? 'SSH Keys' : 'Keys available to Bashes'}</p>
+          {#if data.installTarget?.automaticAuth}
+            <p>Authentication: Agent / System keys (automatic)</p>
+          {/if}
         </div>
       </div>
       <button class="close-panel" type="button" title="Close" aria-label="Close SSH keys" onclick={onrequestclose}>{@html iconX}</button>

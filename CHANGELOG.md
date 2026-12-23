@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- Route SSH connections through one or more saved or manually entered jump hosts.
+- Show the host's display name in configuration panels and identify automatic authentication in SSH Keys.
+
+### Fixed
+
+- Detect stalled SSH connections after standby and allow reconnection in the same tab.
+- Select the configured SSH key per host and remember the last key tried after a failed login.
+- Keep scrollbars clear of terminal tabs, align compact sidebar controls and wrap long tooltips.
+
 ## [2.0.0] - 2026-12-17
 
 ### Added
@@ -160,7 +173,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release history before 1.6.0 remains available in the Git tags and commit history.
 
-[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.1.0
 [2.0.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.0.0
 [1.7.7]: https://github.com/signoredellarete/bashes/releases/tag/v1.7.7
 [1.7.6]: https://github.com/signoredellarete/bashes/releases/tag/v1.7.6
