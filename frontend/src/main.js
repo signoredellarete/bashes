@@ -28,6 +28,7 @@ import iconX from '@tabler/icons/outline/x.svg?raw';
 import iconPlayerPlay from '@tabler/icons/filled/player-play.svg?raw';
 import '@xterm/xterm/css/xterm.css';
 import bashesLogo from './assets/bashes.png';
+import { createPluginToolbar } from './plugin-actions.js';
 import { createBackendClient } from './api/backend.js';
 import {
   onRuntimeEvent,
@@ -147,7 +148,6 @@ const backend = createBackendClient({
 const {
   checkForUpdate: apiCheckForUpdate,
   createTag: apiCreateTag,
-  getPluginInventory: apiGetPluginInventory,
   hasSavedPassword: apiHasSavedPassword,
   importFromHostsFile: apiImportFromHostsFile,
   installSSHKey: apiInstallSSHKey,
@@ -174,7 +174,7 @@ const { submitResource, submitWebApp } = createResourceSaves({
   reveal: id => revealSidebarResource(hostsScroll, id), renderTabs, notify: message => writeNotice(message),
 });
 const {
-  startSSHSessionWithHostKeyPrompt, startSSHTunnelWithHostKeyPrompt,
+  withHostKeyPrompt, startSSHSessionWithHostKeyPrompt, startSSHTunnelWithHostKeyPrompt,
   installSSHKeyWithHostKeyPrompt, launchWebAppWithHostKeyPrompt,
 } = createConnectionPrompts({
   confirm: openConfirmModal, startSSH: apiStartSSHSession, startTunnel: apiStartSSHTunnel,
@@ -276,7 +276,7 @@ app.innerHTML = `
           <div class="session-action-group">
             <button id="open-keys-panel" class="secondary icon-action" type="button" title="SSH keys" aria-label="SSH keys" disabled>${iconMarkup('key')}</button>
             <button id="open-file-transfer" class="secondary icon-action" type="button" title="Files" aria-label="Files" disabled>${iconMarkup('folder')}</button>
-            <span id="editor-tools" style="display:contents"></span>
+            <span id="plugin-tools" style="display:contents"></span>
             <button id="open-tunnel-panel" class="secondary icon-action" type="button" title="SSH tunnel" aria-label="SSH tunnel" disabled>${iconMarkup('arrows-transfer-up')}</button>
           </div>
           <div class="session-action-group">
@@ -541,6 +541,7 @@ const {
   stop: stopSession, remove: removeSessionFromUI, closed: markSessionClosed,
   failed: markSessionConnectionFailed, clearPending: clearPendingTabs, clearAll: clearAllSessionsFromUI,
 } = createSessionLifecycle({
+  pluginActive: tab => pluginToolbar.hasTab(tab),
   state, terminals: terminalController, output: terminalOutput, files: fileTransferWorkspaces,
   stopNative: apiStopSSHSession, notify: writeNotice, refresh: refreshTerminalUI,
   confirmStop: () => openConfirmModal({
@@ -598,40 +599,18 @@ settingsController = createSettingsController({
   notifySuccess: (message) => writeNotice(message),
 });
 
-const editorWindows = new Set();
-let enabledEditors = [];
-function renderEditorButton() {
-  const tools = document.querySelector('#editor-tools');
-  const id = state.activeSessionId;
-  const tab = state.sessions.get(id);
-  tools.replaceChildren();
-  if(tab?.kind!=='ssh'||tab.pending)return;
-  for(const p of enabledEditors){
-    const active=editorWindows.has(JSON.stringify([p.id,id]));
-    if(tab.closed&&!active)continue;
-    const btn=document.createElement('button');btn.type='button';btn.className='secondary icon-action';
-    btn.append(iconElement('file-code'));btn.title=p.name;btn.setAttribute('aria-label',p.name);
-    btn.classList.toggle('editor-window-open',active);
-    btn.onclick=()=>backend.openEditor(id,p.id).catch(error=>writeNotice(String(error),'error'));
-    tools.append(btn);
-  }
-}
-async function refreshEditorAvailability() {
-  const inventory = await apiGetPluginInventory();
-  enabledEditors = (inventory.plugins??[]).filter(p=>p.available&&p.enabled&&p.capabilities?.includes('remote-editor'));
-  renderEditorButton();
-  return inventory;
-}
-refreshEditorAvailability().catch(() => {});
-onRuntimeEvent('editor:window', ({id,plugin, open}) => {
-  const key=JSON.stringify([plugin,id]);
-  if (open) editorWindows.add(key); else editorWindows.delete(key);
-  renderEditorButton();
+const pluginToolbar = createPluginToolbar({
+  state, tools: document.querySelector('#plugin-tools'), api: backend,
+  selected: () => findResource(state.selectedId), isLocal: isLocalResource,
+  icon: name => iconElement(Object.hasOwn(TABLER_ICONS, name) ? name : 'file-text'),
+  prompt: withHostKeyPrompt, auth: authInputFromPreference, connect: openConnectPanel, notify: writeNotice,
 });
+pluginToolbar.refresh().catch(error => writeNotice(errorDetail(error), 'error'));
+onRuntimeEvent('plugin:window', pluginToolbar.windowChanged);
 const pluginsPanel = mount(PluginsPanel, {
   target: document.querySelector('#plugins-root'),
   props: {
-    load: refreshEditorAvailability,
+    load: pluginToolbar.refresh,
     catalog: backend.listOnlinePlugins,
     install: backend.installOnlinePlugin,
     uninstall: backend.uninstallPlugin,
@@ -645,7 +624,7 @@ const pluginsPanel = mount(PluginsPanel, {
     save: createPluginPreferences({
       setPluginEnabled: async (id, value) => {
         await apiSetPluginEnabled(id, value);
-        await refreshEditorAvailability();
+        await pluginToolbar.refresh();
       },
       notifyError: (message) => writeNotice(message, 'error'),
       confirmPluginEnable: (plugins) => {
@@ -1141,7 +1120,7 @@ function renderFileTransferBackgroundIndicator() {
 }
 
 function renderSelection() {
-  renderEditorButton();
+  pluginToolbar.render();
   renderFileTransferBackgroundIndicator();
   sidebarResources.setSelection(state.selectedId);
 

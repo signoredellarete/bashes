@@ -12,6 +12,7 @@ import (
 )
 
 type PluginInfo struct {
+	Action       *Action  `json:"action,omitempty"`
 	Managed      bool     `json:"managed"`
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
@@ -165,7 +166,8 @@ func candidateInfo(candidate Candidate, enabled map[string]struct{}) PluginInfo 
 		name = filepath.Base(candidate.Directory)
 	}
 	info := PluginInfo{
-		ID: manifest.ID, Name: name, Version: manifest.Version,
+		Action: manifest.ToolbarAction(),
+		ID:     manifest.ID, Name: name, Version: manifest.Version,
 		Description: manifest.Description, Directory: candidate.Directory,
 		Capabilities: capabilityStrings(manifest.Capabilities),
 		Permissions:  permissionStrings(manifest.Permissions),

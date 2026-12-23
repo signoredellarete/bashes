@@ -323,7 +323,7 @@ svg.ti {
 }
 
 #open-file-transfer.file-transfer-backgrounded::after,
-#editor-tools .editor-window-open::after {
+#plugin-tools .plugin-window-open::after {
   position: absolute;
   top: 3px;
   right: 3px;

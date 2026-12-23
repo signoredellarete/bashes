@@ -90,6 +90,17 @@ Release checklist for Remote Editor:
   before replacing files. Preserve the installed version on verification or
   installation failure. Never close an editor or discard edits to apply an update.
 
+## Toolbar integration
+
+- Declare session commands in [action.json](PLUGIN_MANIFEST.md#toolbar-action).
+  Never add plugin IDs, custom buttons or per-plugin launch handlers to the
+  shell. Extend the host only for a new reusable service or integration point.
+- Keep authentication, host verification and SSH ownership in Bashes. Test
+  disconnected, connected, recalled and disabled states. Test that a failed
+  launch or an exited process releases dedicated resources, not the terminal.
+- Package the action alongside the manifest and verify the archive. Keep
+  API 1 manifests readable by earlier hosts.
+
 ## First candidate: remote text editor
 
 - Expose **Editor** in the session toolbar when the capability is available.

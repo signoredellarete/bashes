@@ -48,8 +48,9 @@ const (
 
 type App struct {
 	jumpPrompts      sync.Map
-	editorMu         sync.Mutex
-	editorWindows    map[string]*plugin.Process
+	pluginMu         sync.Mutex
+	openingPlugins   map[string]string
+	pluginWindows    map[string]*plugin.Process
 	ctx              context.Context
 	lifecycleMu      sync.RWMutex
 	shutdownOnce     sync.Once
@@ -223,8 +224,8 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
-	if a.hasEditors() {
-		_, _ = a.desktopRuntime.MessageDialog(ctx, desktop.MessageDialogOptions{Title: "Editor is open", Message: "Close your Editor windows before quitting Bashes."})
+	if a.hasPluginWindows() {
+		_, _ = a.desktopRuntime.MessageDialog(ctx, desktop.MessageDialogOptions{Title: "Plugin in use", Message: "Close your plugin windows before quitting Bashes."})
 		return true
 	}
 	a.beginShutdown()
@@ -262,6 +263,11 @@ func (a *App) GetPluginInventory() (plugin.Inventory, error) {
 }
 
 func (a *App) SetPluginEnabled(id string, enabled bool) (plugin.PluginInfo, error) {
+	a.pluginMu.Lock()
+	defer a.pluginMu.Unlock()
+	if !enabled && a.pluginOpen(id) {
+		return plugin.PluginInfo{}, errors.New("close the plugin before disabling it")
+	}
 	return a.pluginRegistry.SetEnabled(id, enabled)
 }
 
@@ -442,8 +448,8 @@ func (a *App) prepareHostsFileImportWithStore(path string, user string, sshConfi
 }
 
 func (a *App) ImportDatabase(path string) error {
-	if a.hasEditors() {
-		return errors.New("close Editor windows before importing a database")
+	if a.hasPluginWindows() {
+		return errors.New("close plugin windows before importing a database")
 	}
 	if err := a.database.Import(path); err != nil {
 		return err
@@ -731,7 +737,7 @@ func nestedResourceIDsForDelete(subsystems []domain.Endpoint, id string) []strin
 }
 
 func (a *App) stopAllRuntimeConnections() {
-	a.stopEditors()
+	a.stopPluginWindows()
 	a.terminalSessions.StopAll()
 	a.tunnelRuntime.StopAll()
 	for _, id := range a.transfers.IDs() {

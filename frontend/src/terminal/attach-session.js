@@ -14,6 +14,7 @@ export function attachTerminalTab({ state, terminals, files, output }, id, resou
   };
   const activate = !reconnectId || state.activeSessionId === previous.id;
   if (previous) {
+    session.pluginTabId = previous.pluginTabId;
     state.sessions = replaceSession(state.sessions, previous.id, session);
     state.sessionFocusHistory = state.sessionFocusHistory.map(key => key === previous.id ? id : key);
     if (state.lastSessionByResource.get(resource.id) === previous.id) state.lastSessionByResource.set(resource.id, id);

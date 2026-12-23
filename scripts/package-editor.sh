@@ -41,5 +41,8 @@ archive="dist/plugin-$slug-$platform-$arch${extra:+-$extra}.tar.gz"
 tmp=$(mktemp "$archive.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 cp "plugins/$slug/manifest.json" "$root/"
+if [[ -f "plugins/$slug/action.json" ]]; then
+  cp "plugins/$slug/action.json" "$root/"
+fi
 COPYFILE_DISABLE=1 tar -czf "$tmp" -C "dist/$slug-stage" "org.bashes.$slug"
 mv -f "$tmp" "$archive"

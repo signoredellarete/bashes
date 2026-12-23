@@ -43,7 +43,7 @@ jobs:
           for file in dist/plugin-editorv2-*.tar.gz; do
             executable=$(node -p "require('./plugins/editorv2/manifest.json').executables['${{ matrix.os }}/${{ matrix.arch == 'universal' && 'arm64' || matrix.arch }}']")
             tar -tzf "$file" > "$RUNNER_TEMP/editor-files.txt"
-            for entry in manifest.json ui/index.html "$executable"; do
+            for entry in manifest.json action.json ui/index.html "$executable"; do
               grep -Fx "org.bashes.editorv2/$entry" "$RUNNER_TEMP/editor-files.txt"
             done
             if [[ "${{ matrix.artifact }}" != windows-arm64 ]]; then

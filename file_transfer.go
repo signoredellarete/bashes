@@ -16,6 +16,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"github.com/signoredellarete/bashes/internal/desktop"
+	"github.com/signoredellarete/bashes/internal/domain"
 	filetransfercore "github.com/signoredellarete/bashes/internal/filetransfer"
 	"github.com/signoredellarete/bashes/internal/remotessh"
 	"github.com/signoredellarete/bashes/internal/transfer"
@@ -120,26 +121,34 @@ type fileTransferSession struct {
 	mu         sync.Mutex
 }
 
-func (a *App) StartFileTransfer(input SSHSessionInput) (FileTransferSessionInfo, error) {
+func (a *App) dialSFTPResource(input SSHSessionInput) (*ssh.Client, domain.Endpoint, SSHSessionInput, error) {
 	resource, err := a.resourceByID(input.ResourceID)
 	if err != nil {
-		return FileTransferSessionInfo{}, err
+		return nil, resource, input, err
 	}
 
 	input, err = a.prepareSessionInput(resource, input)
 	if err != nil {
-		return FileTransferSessionInfo{}, err
+		return nil, resource, input, err
 	}
 	dialInput := a.resolveSessionKeyPath(input)
 	client, err := a.dialResource(resource, dialInput, remotessh.DefaultTimeout)
 	if err != nil {
-		return FileTransferSessionInfo{}, err
+		return nil, resource, input, err
 	}
 	if err := a.persistPasswordChoice(resource.ID, input); err != nil {
 		client.Close()
-		return FileTransferSessionInfo{}, err
+		return nil, resource, input, err
 	}
 
+	return client, resource, input, nil
+}
+
+func (a *App) StartFileTransfer(input SSHSessionInput) (FileTransferSessionInfo, error) {
+	client, resource, input, err := a.dialSFTPResource(input)
+	if err != nil {
+		return FileTransferSessionInfo{}, err
+	}
 	sftpClient, err := sftp.NewClient(client)
 	if err != nil {
 		client.Close()
