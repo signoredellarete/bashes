@@ -50,6 +50,11 @@ jobs:
       - name: Run frontend tests
         run: npm test --prefix frontend
 
+      - name: Check sidebar tag drag and drop in Chrome
+        run: npm run test:tags --prefix frontend
+        env:
+          BASHES_TEST_BROWSER: chrome
+
       - name: Run Linux packaging tests
         run: scripts/test-linux-package.sh
 
