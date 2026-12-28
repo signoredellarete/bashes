@@ -61,19 +61,22 @@ try {
   const query = form.locator('.resource-tag-query');
   await query.waitFor();
   assert.equal(await form.locator('.resource-selected-tag').count(), 0);
-  for (const name of ['One', 'Two', 'Three', 'Four']) {
+  for (const name of ['Two', 'One', 'Three', 'Four']) {
     await query.fill(name);
     await query.press('Enter');
     await form.getByRole('button', { name: 'Remove ' + name }).waitFor();
   }
   await form.locator('[type=submit]').click();
   await host.locator('.overflow').click();
+  await page.waitForSelector('.tag-popover-tags .resource-tag');
+  assert.deepEqual(await page.locator('.tag-popover-tags .resource-tag').allTextContents(), ['Four', 'One', 'Three', 'Two']);
   await drag(page.locator('.tag-popover-tags [data-tag-key="four"]'), trash);
-  await host.locator('[data-tag-key="three"]').waitFor();
+  await host.locator('[data-tag-key="two"]').waitFor();
+  assert.deepEqual(await host.locator('.resource-tag').allTextContents(), ['One', 'Three', 'Two']);
   assert.equal(await host.locator('.overflow').count(), 0);
   await page.click('#edit-resource');
   await query.waitFor();
-  assert.deepEqual(await form.locator('.resource-selected-tag > span').allTextContents(), ['One', 'Two', 'Three']);
+  assert.deepEqual(await form.locator('.resource-selected-tag > span').allTextContents(), ['One', 'Three', 'Two']);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

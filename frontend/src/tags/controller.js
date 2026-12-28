@@ -1,4 +1,4 @@
-import { canonicalTag, resourceTags } from '../resource-tags.js';
+import { canonicalTag, displayTags, resourceTags } from '../resource-tags.js';
 import { isLocalResource, resourceName } from '../features/resources/model.js';
 import { tagPanelData as createTagPanelData } from './panel-model.js';
 import { tagFilterData } from './filter-model.js';
@@ -29,7 +29,7 @@ export function createTagController({ state, api, tagPanel, tagFilters, findReso
 
   async function openTagPopover(anchor, resourceID) {
     const found = findResource(resourceID);
-    const tags = resourceTags(found?.resource);
+    const tags = displayTags(found?.resource);
     if (!anchor?.isConnected || tags.length <= 3) return;
 
     closeTagPopover();

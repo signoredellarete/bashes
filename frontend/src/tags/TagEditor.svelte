@@ -1,7 +1,7 @@
 <script>
   import iconPlus from '@tabler/icons/outline/plus.svg?raw';
   import iconX from '@tabler/icons/outline/x.svg?raw';
-  import { canonicalTag, tagHue } from '../resource-tags.js';
+  import { canonicalTag, displayTags, tagHue } from '../resource-tags.js';
   import {
     addTagSelection,
     normalizeTagSelection,
@@ -24,7 +24,8 @@
   let queryInput = $state();
 
   let suggestions = $derived(tagEditorSuggestions(catalog, tags, query));
-  let selectedKeys = $derived(new Set(normalizeTagSelection(tags).map(canonicalTag)));
+  let orderedTags = $derived(displayTags({ tags }).map(tag => tag.name));
+  let selectedKeys = $derived(new Set(orderedTags.map(canonicalTag)));
   let normalizedQuery = $derived(canonicalTag(query));
   let exactMatch = $derived((catalog ?? []).some((tag) => tag.key === normalizedQuery));
 
@@ -64,7 +65,7 @@
       else void create();
     } else if (event.key === 'Backspace' && !event.currentTarget.value && tags.length > 0) {
       event.preventDefault();
-      remove(tags.at(-1));
+      remove(orderedTags.at(-1));
     }
   }
 </script>
@@ -76,7 +77,7 @@
   </header>
   <div class="resource-tag-input">
     <div class="resource-selected-tags">
-      {#each tags as tag (canonicalTag(tag))}
+      {#each orderedTags as tag (canonicalTag(tag))}
         <span class="resource-selected-tag" style={`--tag-hue: ${tagHue(tag)}`}>
           <span>{tag}</span>
           <button type="button" title={`Remove ${tag}`} aria-label={`Remove ${tag}`} onclick={() => remove(tag)}>{@html iconX}</button>

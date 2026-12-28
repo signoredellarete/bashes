@@ -1,3 +1,9 @@
+const tagOrder = new Intl.Collator(undefined, { sensitivity: 'base' });
+
+export function displayTags(resource) {
+  return resourceTags(resource).sort((a, b) => tagOrder.compare(a.name, b.name));
+}
+
 export function canonicalTag(value) {
   return String(value ?? '').trim().toLowerCase();
 }

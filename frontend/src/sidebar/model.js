@@ -7,7 +7,7 @@ import {
 import {
   canonicalTag,
   filterResourceTree,
-  resourceTags,
+  displayTags,
   tagHue,
   visibleResourceTags,
 } from '../resource-tags.js';
@@ -23,12 +23,12 @@ export function compactResourceName(name) {
 }
 
 export function resourceTooltip(resource) {
-  const tags = resourceTags(resource);
+  const tags = displayTags(resource);
   return `${resourceName(resource)} - ${resourceTarget(resource)}${tags.length ? ` - ${tags.map((tag) => tag.name).join(', ')}` : ''}`;
 }
 
 function sidebarRow(resource, type, depth, context) {
-  const tags = resourceTags(resource).map((tag) => ({
+  const tags = displayTags(resource).map((tag) => ({
     ...tag,
     hue: tagHue(tag.name),
     active: context.activeTags.includes(tag.key),
