@@ -42,7 +42,7 @@ exec ./src/build/bin/bashes
 EOF
 ```
 
-To build and launch, close Bashes and Remote Editor, then paste this block. No signing key or GitHub Actions required.
+To build and launch, close Bashes and Remote Editor, then paste this block. No signing key or GitHub Actions required. After a reboot, the script clears only this workspace's stale Podman runtime directories. Images, caches and test data are preserved.
 
 ```bash
 cd "$HOME/bashes-build" || exit 1
@@ -65,9 +65,23 @@ if [[ $mode == plugins && ! -x $app ]]; then
   exit 1
 fi
 p=(podman --root "$PWD/storage" --runroot "$PWD/run" --tmpdir "$PWD/tmp")
-if ! "${p[@]}" image exists localhost/bashes-builder; then
-  "${p[@]}" build -t localhost/bashes-builder builder
+exec 9>.build.lock
+flock -n 9 || { echo "Another build is running in $PWD" >&2; exit 1; }
+check_builder() {
+  status=0
+  message=$(LC_ALL=C "${p[@]}" image exists localhost/bashes-builder 2>&1) || status=$?
+}
+check_builder
+if [[ $status == 125 && $message == *"current system boot ID differs from cached boot ID"* ]]; then
+  echo "Resetting stale Podman runtime after reboot..."
+  rm -rf -- "$PWD/run" "$PWD/tmp"
+  check_builder
 fi
+case "$status" in
+  0) ;;
+  1) "${p[@]}" build -t localhost/bashes-builder builder ;;
+  *) echo "$message" >&2; exit "$status" ;;
+esac
 plugins="$PWD/test-data/bashes/plugins"
 mkdir -p "$plugins" "$PWD/cache/packages"
 "${p[@]}" run --rm -i -v "$PWD/src:/src" -v "$PWD/cache:/cache" \
@@ -98,6 +112,7 @@ if [[ $mode != core ]]; then
     tar -xzf "cache/packages/plugin-$slug-linux-amd64-webkit2_41.tar.gz" -C "$plugins"
   done
 fi
+exec 9>&-
 exec bash ./launch.sh
 EOF
 bash build-all.sh
