@@ -213,3 +213,15 @@ Release history before 1.6.0 remains available in the Git tags and commit histor
 [1.6.2]: https://github.com/signoredellarete/bashes/releases/tag/v1.6.2
 [1.6.1]: https://github.com/signoredellarete/bashes/releases/tag/v1.6.1
 [1.6.0]: https://github.com/signoredellarete/bashes/releases/tag/v1.6.0
+### Added
+
+- Each tab can run its own SSH tunnel, including multiple tabs on the same host.
+- Before connecting a shell, reopen Files, SSH Tunnel or active plugins from the tab. A dialog lists tools that must be closed before closing the tab.
+
+### Fixed
+
+- Dragging a tab while SSH connects no longer leaves a frozen copy. Tools stay with their tab across connections and reconnects.
+
+### Removed
+
+- Retired the original Editor source. Remote Editor now contains its own native backend and tests.
