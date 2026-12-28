@@ -5,15 +5,16 @@ export function createQuickConnect({
 }) {
   return (resource, { failureSessionID = '' } = {}) => runConnection(resource.id, async () => {
     const local = isLocal(resource);
+    const targetId = failureSessionID || pendingFor(resource.id)?.id;
     notify(local ? 'Starting local shell ...' : `Connecting to ${resource.user}@${resource.ip || resource.hostname}:${resource.port} ...`);
     let id;
     try {
       id = local ? await startLocal() : await startSSH(resource);
-      await attach(id, resource, local ? 'local' : 'ssh', failureSessionID);
+      await attach(id, resource, local ? 'local' : 'ssh', targetId);
     } catch (error) {
       const message = describeError(error, resource);
       notify(message);
-      const tab = failureSessionID ? state.sessions.get(failureSessionID) : pendingFor(resource.id);
+      const tab = state.sessions.get(targetId);
       if (local) {
         if (!failureSessionID && tab) remove(tab.id);
       } else if (isAuthError(error)) {

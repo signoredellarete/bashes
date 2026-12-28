@@ -1,5 +1,13 @@
 import { authKeyGroups, authValues } from '../connections/auth-model.js';
 
+export function tabTunnel(tunnels, tab) {
+  if (!tab?.tabId) return null;
+  for (const tunnel of tunnels.values()) {
+    if (tunnel.tabId === tab.tabId && tunnel.resourceId === tab.resourceId) return tunnel;
+  }
+  return null;
+}
+
 export function tunnelMode(type = 'socks') {
   if (type === 'local') {
     return {
@@ -64,11 +72,11 @@ export function tunnelPanelData({ resource, keys = [], preference, hasSavedPassw
     keyGroups: authKeyGroups(keys),
     tunnel,
     values: {
-      type: preference?.type || 'socks',
-      localHost: preference?.localHost || '127.0.0.1',
-      localPort: preference?.localPort || 1080,
-      remoteHost: preference?.remoteHost || '127.0.0.1',
-      remotePort: preference?.remotePort || 80,
+      type: tunnel?.type || preference?.type || 'socks',
+      localHost: tunnel?.localHost || preference?.localHost || '127.0.0.1',
+      localPort: tunnel?.localPort || preference?.localPort || 1080,
+      remoteHost: tunnel?.remoteHost || preference?.remoteHost || '127.0.0.1',
+      remotePort: tunnel?.remotePort || preference?.remotePort || 80,
       ...authValues(resource, keys, hasSavedPassword),
     },
   };

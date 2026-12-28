@@ -141,6 +141,11 @@ html.tabs-drag-outline-ready .session-tab-wrap.drag-outline-source .tab-close {
   background: #202832;
 }
 
+.session-tab-wrap.has-tools .session-tab,
+.session-tab-wrap.has-tools .tab-close {
+  border-color: #7dd3fc;
+}
+
 .session-tab.active span {
   color: #aab7c4;
 }
@@ -216,8 +221,30 @@ html.sorting-tags * {
 .pending-pane {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 12px;
   color: #91a3b5;
   font-size: 13px;
+}
+
+.pending-plugins:empty {
+  display: none;
+}
+
+.pending-plugins button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  color: #b6dcf6;
+  background: #202832;
+  border: 1px solid #495479;
+  cursor: pointer;
+}
+
+.pending-plugins svg {
+  width: 16px;
+  height: 16px;
 }
 
 .workbench {

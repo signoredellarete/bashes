@@ -1,18 +1,27 @@
 import { expect, it, vi } from 'vitest';
 import { createSessionLifecycle } from './session-lifecycle.js';
 
-function fixture() {
+function fixture(blockers) {
   const terminal = { options: {}, write: vi.fn(), scrollToBottom: vi.fn() };
   const a = { id: 'a', resourceId: 'host', terminal };
   const b = { id: 'b', resourceId: 'host', pending: true };
   const state = { sessions: new Map([['a', a], ['b', b]]), activeSessionId: 'b',
     sessionFocusHistory: ['a', 'b'], lastSessionByResource: new Map([['host', 'a']]) };
-  const deps = { state, terminals: { dispose: vi.fn(), createTerminal: vi.fn(() => ({ terminal })) },
+  const deps = { state, blockers, terminals: { dispose: vi.fn(), createTerminal: vi.fn(() => ({ terminal })) },
     files: { forgetTab: vi.fn(), isActive: vi.fn(), hasTab: vi.fn() },
     output: { flush: vi.fn(), clear: vi.fn(), discard: vi.fn() },
     refresh: vi.fn(), confirmStop: vi.fn(), stopNative: vi.fn(), notify: vi.fn() };
   return { ...deps, terminal, a, b, controller: createSessionLifecycle(deps) };
 }
+
+it.each(['SSH Tunnel', 'Remote Editor'])('keeps the owner of %s on navigation and explicit close', async name => {
+  const f = fixture(tab => tab.id === 'b' ? [name] : []);
+  f.controller.clearPending('other');
+  await f.controller.stop('b');
+  expect(f.state.sessions.get('b')).toBe(f.b);
+  expect(f.notify).toHaveBeenCalledWith(expect.stringContaining(name), 'error');
+  expect(f.files.forgetTab).not.toHaveBeenCalled();
+});
 
 it('retains a disconnected tab and prints the reconnect instructions once', () => {
   const f = fixture();

@@ -9,6 +9,7 @@
     "postinstall": "node scripts/patch-svar-filemanager.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
+    "test:tabs": "node scripts/test-tab-ownership.mjs",
     "test:tags": "node scripts/test-tag-drag.mjs"
   },
   "dependencies": {

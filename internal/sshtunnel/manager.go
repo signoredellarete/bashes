@@ -13,11 +13,14 @@ import (
 )
 
 type Info struct {
+	TabID         string `json:"tabId,omitempty"`
 	TunnelID      string `json:"tunnelId"`
 	ResourceID    string `json:"resourceId"`
 	Type          string `json:"type"`
 	LocalHost     string `json:"localHost"`
 	LocalPort     int    `json:"localPort"`
+	RemoteHost    string `json:"remoteHost,omitempty"`
+	RemotePort    int    `json:"remotePort,omitempty"`
 	LocalAddress  string `json:"localAddress"`
 	Target        string `json:"target"`
 	ForwardTarget string `json:"forwardTarget"`

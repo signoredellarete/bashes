@@ -5,9 +5,9 @@ function safeText(value) {
   return String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export function createSessionLifecycle({ state, terminals, output, files, pluginActive = () => false, stopNative, confirmStop, notify, refresh }) {
+export function createSessionLifecycle({ state, terminals, output, files, blockers = () => [], stopNative, confirmStop, notify, refresh }) {
   function dispose(session) {
-    files.forgetTab(session.resourceId, session.id);
+    files.forgetTab(session.resourceId, session.tabId);
     removeSession(state, session.id);
     output.discard(session.id);
     terminals.dispose(session);
@@ -23,8 +23,10 @@ export function createSessionLifecycle({ state, terminals, output, files, plugin
   async function stop(id, { confirmedDelete = false } = {}) {
     const session = state.sessions.get(id);
     if (!session) return;
-    if (!confirmedDelete && files.isActive(id) && !await confirmStop()) return;
-    if (state.sessions.get(id) !== session) return;
+    if (blocked(session)) return;
+    if (!confirmedDelete && files.isActive(session.tabId)) {
+      if (!await confirmStop() || state.sessions.get(id) !== session || blocked(session)) return;
+    }
     remove(id);
     if (session.kind !== 'webapp' && !session.pending && !session.closed) {
       await stopNative(id);
@@ -71,9 +73,17 @@ export function createSessionLifecycle({ state, terminals, output, files, plugin
     refresh(id === state.activeSessionId);
   }
 
+  function blocked(session) {
+    const names = blockers(session);
+    if (!names.length) return false;
+    notify(`Close these active tools first: ${names.join(', ')}.`, 'error');
+    return true;
+  }
+
   function clearPending(exceptResourceId) {
     for (const session of state.sessions.values()) {
-      if (session.pending && session.resourceId !== exceptResourceId && !files.hasTab(session.id) && !pluginActive(session)) dispose(session);
+      if (session.pending && session.resourceId !== exceptResourceId && !files.hasTab(session.tabId)
+          && !state.connectingResourceIds?.has(session.resourceId) && !blockers(session).length) dispose(session);
     }
   }
 
@@ -86,5 +96,5 @@ export function createSessionLifecycle({ state, terminals, output, files, plugin
     refresh(true);
   }
 
-  return { remove, stop, closed, failed, clearPending, clearAll };
+  return { remove, stop, closed, failed, clearPending, clearAll, blocked };
 }

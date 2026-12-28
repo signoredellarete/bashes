@@ -2,12 +2,15 @@ import { isLocalResource, resourceIDsForSelection, nestedResourceIDs } from '../
 
 export function createResourceDeletion({
   state, findResource, openConfirmModal, withBusy, webAppTabForResource, removeSessionFromUI, api,
-  writeNotice, refreshHosts, sessionsForResource, stopSession, tunnelsForResource, stopTunnel,
+  writeNotice, refreshHosts, sessionsForResource, stopSession, blocked, tunnelsForResource, stopTunnel,
 }) {
   async function deleteSelectedResource() {
     const selected = findResource(state.selectedId);
     if (!selected) return;
     if (isLocalResource(selected.resource)) return;
+    const inUse = () => selected.type !== 'webapp' && resourceIDsForSelection(selected)
+      .some(id => sessionsForResource(id).some(blocked));
+    if (inUse()) return;
     if (!(await confirmDeleteResource(selected))) return;
 
     await withBusy(async () => {
@@ -22,6 +25,7 @@ export function createResourceDeletion({
         await refreshHosts();
         return;
       }
+      if (inUse()) return;
       const resourceIDs = resourceIDsForSelection(selected);
       for (const resourceID of resourceIDs) {
         for (const session of sessionsForResource(resourceID)) {

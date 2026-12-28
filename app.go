@@ -589,6 +589,7 @@ type SSHSessionInput struct {
 }
 
 type SSHTunnelInput struct {
+	TabID                string `json:"tabId,omitempty"`
 	ResourceID           string `json:"resourceId"`
 	Type                 string `json:"type"`
 	LocalHost            string `json:"localHost"`
@@ -658,7 +659,7 @@ func (a *App) StopSSHTunnel(tunnelID string) error {
 
 func tunnelInput(input SSHTunnelInput) tunnelruntime.Input {
 	return tunnelruntime.Input{
-		ResourceID: input.ResourceID, Type: input.Type,
+		TabID: input.TabID, ResourceID: input.ResourceID, Type: input.Type,
 		LocalHost: input.LocalHost, LocalPort: input.LocalPort,
 		RemoteHost: input.RemoteHost, RemotePort: input.RemotePort,
 		Password: input.Password, PrivateKeyPath: input.PrivateKeyPath,

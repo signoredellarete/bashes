@@ -103,6 +103,7 @@ function createWailsClient(bindings) {
 
 function createDemoClient({ storage, getSessionTerminal, getWebAppRuntime, listWebAppRuntimes }) {
   const store = createDemoStore();
+  const tunnels = new Map();
   const settingsStorage = storage ?? createMemoryStorage();
 
   return Object.freeze({
@@ -273,10 +274,13 @@ function createDemoClient({ storage, getSessionTerminal, getWebAppRuntime, listW
     async resizeSSHSession() {},
     async stopSSHSession() {},
     async listSSHTunnels() {
-      return [];
+      return [...tunnels.values()];
     },
     async startSSHTunnel(input) {
-      return {
+      const tunnel = {
+        tabId: input.tabId,
+        remoteHost: input.remoteHost,
+        remotePort: input.remotePort,
         tunnelId: `demo-tunnel-${Date.now()}`,
         resourceId: input.resourceId,
         type: input.type,
@@ -289,8 +293,10 @@ function createDemoClient({ storage, getSessionTerminal, getWebAppRuntime, listW
         forwardTarget: input.type === 'socks' ? 'dynamic' : `${input.remoteHost}:${input.remotePort}`,
         startedAt: new Date().toISOString(),
       };
+      tunnels.set(tunnel.tunnelId, tunnel);
+      return tunnel;
     },
-    async stopSSHTunnel() {},
+    async stopSSHTunnel(id) { tunnels.delete(id); },
     async listWebAppBrowsers() {
       return [{ id: 'firefox', name: 'Firefox', path: '/usr/bin/firefox', family: 'firefox' }];
     },

@@ -77,14 +77,6 @@ export function createFileTransferWorkspaceController({
     return { backgrounded, active: backgrounded && workspace.active };
   }
 
-  function replaceTab(resourceId, previousId, nextId) {
-    const workspace = workspaces.get(previousId);
-    if (!workspace || workspace.resourceId !== resourceId) return;
-    workspaces.delete(previousId);
-    workspace.tabId = nextId;
-    workspaces.set(nextId, workspace);
-  }
-
   function forgetTab(resourceId, tabId) {
     const workspace = workspaces.get(tabId);
     if (workspace && workspace.resourceId === resourceId) dispose(workspace);
@@ -94,6 +86,6 @@ export function createFileTransferWorkspaceController({
     for (const workspace of workspaces.values()) dispose(workspace);
   }
 
-  return { background, closeAll, forgetTab, indicator, open, replaceTab, requestClose,
+  return { background, closeAll, forgetTab, indicator, open, requestClose,
     hasTab: tabId => workspaces.has(tabId), isActive: tabId => Boolean(workspaces.get(tabId)?.active) };
 }

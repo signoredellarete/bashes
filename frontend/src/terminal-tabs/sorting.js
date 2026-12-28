@@ -1,12 +1,17 @@
 import Sortable from 'sortablejs';
 
-export function createTerminalTabSorting({ onReorder, onClearDragOutline, onFocus } = {}) {
+export function createTerminalTabSorting({ onReorder, onClearDragOutline, onFocus, onRelease } = {}) {
   let sortable = null;
+  let enabled = false;
 
-  function initialize(container, enabled) {
-    destroy();
-    if (!enabled) return;
+  function initialize(container, canDrag) {
+    enabled = canDrag;
+    if (sortable) {
+      sortable.option('disabled', !enabled);
+      return;
+    }
     sortable = Sortable.create(container, {
+      disabled: !enabled,
       animation: 170,
       easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
       direction: 'horizontal',
@@ -20,6 +25,7 @@ export function createTerminalTabSorting({ onReorder, onClearDragOutline, onFocu
       fallbackClass: 'tab-drag-mirror',
       onUnchoose() {
         onClearDragOutline?.();
+        if (onRelease) requestAnimationFrame(onRelease);
       },
       onStart() {
         document.documentElement.classList.add('sorting-tabs');
@@ -28,7 +34,7 @@ export function createTerminalTabSorting({ onReorder, onClearDragOutline, onFocu
         onClearDragOutline?.();
         document.documentElement.classList.remove('sorting-tabs');
         const order = [...container.querySelectorAll(':scope > .session-tab-wrap')]
-          .map((tab) => tab.dataset.sessionId);
+          .map((tab) => tab.dataset.tabId);
         onReorder?.(order);
         onFocus?.();
       },
@@ -43,7 +49,8 @@ export function createTerminalTabSorting({ onReorder, onClearDragOutline, onFocu
 
   return {
     initialize,
+    isDragging: () => Boolean(sortable && Sortable.dragged?.parentElement === sortable.el),
     destroy,
-    isActive: () => Boolean(sortable),
+    isActive: () => enabled && Boolean(sortable),
   };
 }

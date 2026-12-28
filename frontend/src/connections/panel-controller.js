@@ -7,7 +7,7 @@ import { tunnelLabel, tunnelPanelData } from '../tunnels/model.js';
 
 export function createConnectionPanels({
   state, findResource, quickConnect, connectPanel, tunnelPanel, withBusy, writeNotice, startSSHSessionWithHostKeyPrompt,
-  attachStartedSession, refreshHosts, scheduleTerminalFit, tunnelForResource, renderTunnelStatus, startSSHTunnelWithHostKeyPrompt,
+  attachStartedSession, refreshHosts, scheduleTerminalFit, tunnelForTab, startingTunnels, renderTunnelStatus, startSSHTunnelWithHostKeyPrompt,
   storage, renderSidebar, loadKeys, hasSavedPasswordFor, realSessionsForResource, restoreTerminalFocusAfterOverlay, loadTunnels,
 }) {
   async function submitConnect({ resourceId, input, reconnectId, action }) {
@@ -54,15 +54,18 @@ export function createConnectionPanels({
     if (!selected) return;
     if (isLocalResource(selected)) return;
 
-    const active = tunnelForResource(selected.id);
+    const owner = state.sessions.get(state.activeSessionId);
+    if (!owner || owner.resourceId !== selected.id) return;
+    const active = tunnelForTab(owner);
     if (active) {
       writeNotice(`Tunnel already active on ${active.localAddress}.`);
       renderTunnelStatus();
       return;
     }
     await withBusy(async () => {
+      startingTunnels.add(owner.tabId);
       try {
-        const tunnel = await startSSHTunnelWithHostKeyPrompt(input, selected);
+        const tunnel = await startSSHTunnelWithHostKeyPrompt({ ...input, tabId: owner.tabId }, selected);
         state.tunnels.set(tunnel.tunnelId, tunnel);
         saveTunnelPreference(storage, selected.id, input);
         tunnelPanel.markPasswordSaved(input.savePassword === true);
@@ -72,6 +75,8 @@ export function createConnectionPanels({
         writeNotice(`${tunnelLabel(tunnel.type)} active on ${tunnel.localAddress}.`);
       } catch (error) {
         writeNotice(connectErrorMessage(error, selected));
+      } finally {
+        startingTunnels.delete(owner.tabId);
       }
     });
   }
@@ -112,16 +117,19 @@ export function createConnectionPanels({
     if (!selected) return;
     if (isLocalResource(selected)) return;
 
+    const owner = state.sessions.get(state.activeSessionId);
+    if (!owner || owner.resourceId !== selected.id) return;
     await loadKeys();
     await loadTunnels();
     const preference = loadTunnelPreference(storage, selected.id);
     const hasSavedPassword = await hasSavedPasswordFor(selected);
+    if (state.sessions.get(state.activeSessionId)?.tabId !== owner.tabId) return;
     tunnelPanel.open(tunnelPanelData({
       resource: selected,
       keys: state.keys,
       preference,
       hasSavedPassword,
-      tunnel: tunnelForResource(selected.id),
+      tunnel: tunnelForTab(owner),
     }));
   }
 

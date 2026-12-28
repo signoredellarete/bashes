@@ -1,4 +1,4 @@
-import { activateSession, pendingSessionForResource, preferredSessionForResource } from '../session-state.js';
+import { activateSession, newTabId, pendingSessionForResource, preferredSessionForResource } from '../session-state.js';
 import { isWebAppResource } from '../web-apps/model.js';
 
 export function createTabNavigation({ state, clearPending, createPane, isLocal, target, refresh }) {
@@ -22,9 +22,9 @@ export function createTabNavigation({ state, clearPending, createPane, isLocal, 
     clearPending(resource.id);
     const existing = pendingSessionForResource(state.sessions, resource.id);
     if (existing) return focus(existing.id);
-    const id = `pending-${resource.id}`;
+    const id = newTabId();
     return add({
-      id, resourceId: resource.id, title: `${resource.hostname} new`, target: target(resource),
+      id, tabId: id, resourceId: resource.id, title: `${resource.hostname} new`, target: target(resource),
       element: createPane(id, isLocal(resource) ? 'Ready to start local shell'
         : `Ready to connect to ${resource.user}@${resource.ip || resource.hostname}:${resource.port}`),
       pending: true, closed: false,
@@ -40,7 +40,7 @@ export function createTabNavigation({ state, clearPending, createPane, isLocal, 
       return focus(existing.id);
     }
     return add({
-      id: `webapp-${resource.id}`, resourceId: resource.id, title: resource.name, target: target(resource),
+      id: `webapp-${resource.id}`, tabId: newTabId(), resourceId: resource.id, title: resource.name, target: target(resource),
       kind: 'webapp', pending: !promote && !state.webAppRuntimes.has(resource.id), closed: false,
     });
   }

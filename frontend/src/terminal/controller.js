@@ -31,6 +31,9 @@ export function createTerminalController({
     pane.className = 'terminal-pane pending-pane';
     pane.dataset.sessionId = sessionId;
     pane.textContent = message;
+    const plugins = documentObject.createElement('div');
+    plugins.className = 'pending-plugins';
+    pane.append(plugins);
     stack.append(pane);
     return pane;
   }
