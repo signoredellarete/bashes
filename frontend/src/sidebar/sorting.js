@@ -1,5 +1,11 @@
 import Sortable from 'sortablejs';
 
+// In clone mode Sortable moves the original node and leaves a copy behind.
+// Restore Svelte's node before updating state, even for rejected or duplicate tags.
+function restoreTagSource({ clone, item }) {
+  clone.replaceWith(item);
+}
+
 export function createSidebarSorting({
   onReorder,
   onTagAssignment,
@@ -93,7 +99,7 @@ export function createSidebarSorting({
         onAdd(event) {
           const resourceID = event.to.dataset.resourceId;
           const tagName = event.item.dataset.tagName;
-          event.item.remove();
+          restoreTagSource(event);
           finishTagSorting();
           onTagAssignment?.(resourceID, tagName, true);
         },
@@ -136,7 +142,7 @@ export function createSidebarSorting({
       onAdd(event) {
         const resourceID = event.from.dataset.resourceId;
         const tagName = event.item.dataset.tagName;
-        event.item.remove();
+        restoreTagSource(event);
         finishTagSorting();
         onTagAssignment?.(resourceID, tagName, false);
       },

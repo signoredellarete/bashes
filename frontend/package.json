@@ -8,7 +8,8 @@
     "dev": "vite --host 127.0.0.1",
     "postinstall": "node scripts/patch-svar-filemanager.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:tags": "node scripts/test-tag-drag.mjs"
   },
   "dependencies": {
     "@svar-ui/svelte-core": "2.6.0",
@@ -21,6 +22,7 @@
     "svelte": "^5.56.4"
   },
   "devDependencies": {
+    "playwright": "1.66.0",
     "vite": "^7.0.0",
     "vitest": "^4.1.10"
   }
