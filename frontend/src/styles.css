@@ -322,6 +322,7 @@ svg.ti {
   color: #6b7280;
 }
 
+#open-tunnel-panel.tunnel-open::after,
 #open-file-transfer.file-transfer-backgrounded::after,
 #plugin-tools .plugin-window-open::after {
   position: absolute;

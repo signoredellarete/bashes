@@ -48,7 +48,7 @@ Web App cards sit in the sidebar alongside your hosts and hold an internal HTTP/
 
 ### Terminal
 
-- Tabbed SSH sessions, including several sessions to the same resource, with drag-and-drop tab ordering
+- Drag tabs to reorder them, even while SSH connects. Reconnecting keeps the tab in place.
 - Local `localhost` shell tab on Linux and macOS, backed by a native PTY
 - Double-click a card to connect; select-to-copy and right-click paste
 - Preview font and size changes in Settings, including bundled JetBrains Mono, Ubuntu Mono and Roboto Mono
@@ -60,7 +60,7 @@ Web App cards sit in the sidebar alongside your hosts and hold an internal HTTP/
 - Authentication via password, SSH agent, default keys, an explicit key path, Bashes-generated keys, or keys found in the system or a custom key directory
 - Optional password storage in the OS credential store: macOS Keychain, Windows Credential Manager, or a Secret Service-compatible Linux keyring
 - Ed25519 key generation and public key installation on a remote host or subsystem
-- SSH tunnels without opening a terminal tab: SOCKS proxy (`-D`), local (`-L`) and remote (`-R`) forwarding
+- One SSH tunnel per tab, even without a shell: SOCKS proxy (`-D`), local (`-L`) and remote (`-R`) forwarding
 
 ### File transfer
 
@@ -73,7 +73,7 @@ Web App cards sit in the sidebar alongside your hosts and hold an internal HTTP/
 
 Install, enable, update or remove plugins from **Plugins > Manage Plugins**.
 
-**Remote Editor**, the first Bashes plugin, opens a separate Code - OSS window from your SSH session toolbar. Browse remote folders, edit files with syntax highlighting and save directly over SFTP.
+**Remote Editor** opens a Code - OSS window to browse, edit and save files over SFTP. Like Files and SSH tunnels, it works before you connect the terminal. Close active tools before closing their tab.
 
 ![Remote Editor showing a remote JSON file](img/bashes-plugin-remote-editor.png)
 

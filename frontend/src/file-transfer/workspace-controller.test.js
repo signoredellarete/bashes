@@ -45,12 +45,10 @@ describe('tab-owned Files workspaces', () => {
     await c.requestClose();
     expect(b.unmount).toHaveBeenCalledOnce();
     expect(c.indicator(host.id, 'A').active).toBe(true);
-    c.replaceTab(host.id, 'A', 'reconnected');
-    expect(c.hasTab('A')).toBe(false);
-    await c.open(host, 'reconnected');
+    await c.open(host, 'A');
     expect(a.hidden).toBe(false);
     expect(elements).toHaveLength(2);
-    c.forgetTab(host.id, 'reconnected');
+    c.forgetTab(host.id, 'A');
     expect(a.unmount).toHaveBeenCalledOnce();
   });
 

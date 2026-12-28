@@ -21,7 +21,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"github.com/signoredellarete/bashes/internal/plugin"
-	editor "github.com/signoredellarete/bashes/plugins/editor"
+	editor "github.com/signoredellarete/bashes/plugins/editorv2"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/menu"
 	"github.com/wailsapp/wails/v2/pkg/menu/keys"
@@ -46,9 +46,9 @@ type Window struct {
 	dirty      atomic.Bool
 }
 
-var packageID = "org.bashes.editor"
-var packageVersion = "0.2.0"
-var windowTitle = "Bashes Editor"
+var packageID = "org.bashes.editorv2"
+var packageVersion = "dev"
+var windowTitle = "Remote Editor"
 var previewRun string
 
 //go:embed editor.png
@@ -283,14 +283,14 @@ func run() error {
 	}
 	defer client.Close()
 	w := &Window{remote: editor.SFTPRemote{Client: client}}
-	if runtime.GOOS == "linux" && packageID == "org.bashes.editorv2" {
+	if runtime.GOOS == "linux" {
 		if err := registerDesktopIcon(editorIcon); err != nil {
 			fmt.Fprintln(os.Stderr, "Remote Editor desktop icon:", err)
 		}
 	}
 	var appMenu *menu.Menu
 	var windowContext atomic.Pointer[context.Context]
-	if runtime.GOOS == "darwin" && packageID == "org.bashes.editorv2" {
+	if runtime.GOOS == "darwin" {
 		appMenu = menu.NewMenu()
 		appMenu.Append(menu.AppMenu())
 		file := appMenu.AddSubmenu("File")

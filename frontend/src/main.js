@@ -85,6 +85,7 @@ import {
   persistTerminalSettings,
 } from './terminal-settings.js';
 import { revealSidebarResource, sidebarListInset } from './sidebar-scroll.js';
+import { tabTunnel } from './tunnels/model.js';
 import { mountTunnelPanel } from './tunnels/mount.js';
 import { terminalTabsData, terminalKindLabel } from './terminal-tabs/model.js';
 import { mountTerminalTabs } from './terminal-tabs/mount.js';
@@ -136,6 +137,7 @@ const state = createAppState({ terminalSettings, storage: localStorage });
 
 let searchRenderFrame = 0;
 let sidebarRenderFrame = 0;
+let sidebarRefreshPending = false;
 let suppressTagFilterClickUntil = 0;
 
 const FILE_TRANSFER_ENABLED = true;
@@ -409,7 +411,7 @@ fileTransferWorkspaces = createFileTransferWorkspaceController({
   resolveConflict: (conflict, index, total) => appOverlays.fileConflict({ ...conflict, index, total }),
   notify: (message) => writeNotice(message),
   restoreFocus: () => restoreTerminalFocusAfterOverlay(),
-  onIndicatorChange: () => renderFileTransferBackgroundIndicator(),
+  onIndicatorChange: () => { renderFileTransferBackgroundIndicator(); renderTabs(); },
 });
 const tagPanel = mountTagPanel(document.querySelector('#tag-panel-root'), {
   oncreate: (name) => createManagedTag(name),
@@ -504,6 +506,9 @@ const terminalTabs = mountTerminalTabs(document.querySelector('#session-tabs'), 
   onrender: (data) => finishTerminalTabsRender(data),
 });
 const terminalTabSorting = createTerminalTabSorting({
+  onRelease: () => {
+    if (sidebarRefreshPending) renderHosts(searchInput.value);
+  },
   onReorder: (order) => reorderSessionTabs(order),
   onClearDragOutline: () => dragOutline.clear('tabs'),
   onFocus: () => focusActiveTerminal(),
@@ -534,20 +539,24 @@ const {
 const { deleteSelectedResource } = createResourceDeletion({
   state, findResource, openConfirmModal, withBusy, webAppTabForResource: id => webAppTabForResource(id),
   removeSessionFromUI: id => removeSessionFromUI(id), api: backend, writeNotice, refreshHosts,
-  sessionsForResource, stopSession: (...args) => stopSession(...args), tunnelsForResource, stopTunnel,
+  blocked: tab => tabBlocked(tab), sessionsForResource, stopSession: (...args) => stopSession(...args), tunnelsForResource, stopTunnel,
 });
+const startingTunnels = new Set();
 const terminalOutput = createTerminalOutputBuffer({ sessions: () => state.sessions });
 const {
-  stop: stopSession, remove: removeSessionFromUI, closed: markSessionClosed,
+  blocked: tabBlocked, stop: stopSession, remove: removeSessionFromUI, closed: markSessionClosed,
   failed: markSessionConnectionFailed, clearPending: clearPendingTabs, clearAll: clearAllSessionsFromUI,
 } = createSessionLifecycle({
-  pluginActive: tab => pluginToolbar.hasTab(tab),
+  blockers: tab => {
+    const names = pluginToolbar.activeNames(tab);
+    if (tunnelForTab(tab) || startingTunnels.has(tab.tabId)) names.push('SSH Tunnel');
+    return names;
+  },
   state, terminals: terminalController, output: terminalOutput, files: fileTransferWorkspaces,
   stopNative: apiStopSSHSession, notify: writeNotice, refresh: refreshTerminalUI,
-  confirmStop: () => openConfirmModal({
-    kicker: 'Files', title: 'Close tab and cancel transfer?',
-    message: 'A file transfer is running in this tab. Closing it will cancel the transfer.',
-    confirmLabel: 'Cancel transfer and close tab', danger: true,
+  onBlocked: (tab, names) => showAppModal({
+    kicker: tab.title, title: 'Tab in use',
+    message: `Close or stop these tools before closing this tab: ${names.join(', ')}.`,
   }),
 });
 const {
@@ -567,8 +576,8 @@ const {
 });
 const { submitConnect, submitTunnel, openConnectPanel, closeConnectPanel, openTunnelPanel, closeTunnelPanel } = createConnectionPanels({
   state, findResource, quickConnect: resource => quickConnect(resource), connectPanel, tunnelPanel, withBusy, writeNotice, startSSHSessionWithHostKeyPrompt,
-  attachStartedSession, refreshHosts, scheduleTerminalFit, tunnelForResource, renderTunnelStatus, startSSHTunnelWithHostKeyPrompt,
-  storage: localStorage, renderSidebar: () => renderHosts(searchInput.value), loadKeys, hasSavedPasswordFor, realSessionsForResource, restoreTerminalFocusAfterOverlay, loadTunnels,
+  attachStartedSession, refreshHosts, scheduleTerminalFit, tunnelForTab, startingTunnels, renderTunnelStatus, startSSHTunnelWithHostKeyPrompt,
+  storage: localStorage, renderSidebar: () => { renderHosts(searchInput.value); renderTabs(); }, loadKeys, hasSavedPasswordFor, realSessionsForResource, restoreTerminalFocusAfterOverlay, loadTunnels,
 });
 const quickConnect = createQuickConnect({
   state, runConnection: withConnectionBusy, isLocal: isLocalResource,
@@ -600,6 +609,7 @@ settingsController = createSettingsController({
 });
 
 const pluginToolbar = createPluginToolbar({
+  onChange: renderTabs,
   state, tools: document.querySelector('#plugin-tools'), api: backend,
   selected: () => findResource(state.selectedId), isLocal: isLocalResource,
   icon: name => iconElement(Object.hasOwn(TABLER_ICONS, name) ? name : 'file-text'),
@@ -663,7 +673,7 @@ registerRuntimeEvents({
   discardSSHOutput: (sessionID) => terminalOutput.discard(sessionID),
   markSessionClosed,
   renderHosts: () => renderHosts(searchInput.value),
-  renderTunnelStatus,
+  renderTunnelStatus: () => { renderTunnelStatus(); renderTabs(); },
   renderSelection,
   writeNotice,
   clearSessions: clearAllSessionsFromUI,
@@ -696,7 +706,12 @@ document.querySelectorAll('[data-add-resource]').forEach((button) => {
 });
 document.querySelector('#open-tag-manager').addEventListener('click', () => openTagPanel());
 document.querySelector('#open-keys-panel').addEventListener('click', () => openKeysPanel({ allowInstall: true }));
-document.querySelector('#open-tunnel-panel').addEventListener('click', () => openTunnelPanel());
+document.querySelector('#open-tunnel-panel').addEventListener('click', () => {
+  const selected = findResource(state.selectedId);
+  if (!selected || selected.type === 'webapp' || isLocalResource(selected.resource)) return;
+  if (state.sessions.get(state.activeSessionId)?.resourceId !== selected.resource.id) selectResource(selected.resource);
+  openTunnelPanel();
+});
 document.querySelector('#open-file-transfer').addEventListener('click', () => openFileTransferModal());
 document.querySelector('#edit-resource').addEventListener('click', () => {
   const selected = findResource(state.selectedId);
@@ -798,6 +813,7 @@ async function refreshHosts() {
 async function loadTunnels() {
   const tunnels = await apiListSSHTunnels();
   state.tunnels = new Map(tunnels.map((tunnel) => [tunnel.tunnelId, tunnel]));
+  renderTabs();
   renderHosts(searchInput.value);
 }
 
@@ -846,8 +862,8 @@ function closeAppModal() {
 }
 
 async function stopResourceTunnel(resourceId) {
-  const tunnel = tunnelForResource(resourceId);
-  if (!tunnel) return;
+  const tunnel = tunnelForTab(state.sessions.get(state.activeSessionId));
+  if (!tunnel || tunnel.resourceId !== resourceId) return;
   await withBusy(async () => {
     await stopTunnel(tunnel.tunnelId);
     renderTunnelStatus();
@@ -858,6 +874,7 @@ async function stopResourceTunnel(resourceId) {
 async function stopTunnel(tunnelID) {
   await apiStopSSHTunnel(tunnelID);
   state.tunnels.delete(tunnelID);
+  renderTabs();
   renderHosts(searchInput.value);
 }
 
@@ -887,6 +904,12 @@ function scheduleHostRender() {
 }
 
 function renderHosts(filter = '') {
+  // Destroying any Sortable resets its shared drag state, including the tab mirror.
+  if (terminalTabSorting.isDragging()) {
+    sidebarRefreshPending = true;
+    return;
+  }
+  sidebarRefreshPending = false;
   closeTagPopover();
   dragOutline.clear('hosts');
   sidebarSorting.destroy();
@@ -910,6 +933,10 @@ function finishSidebarRender(data) {
   if (sidebarRenderFrame) cancelAnimationFrame(sidebarRenderFrame);
   sidebarRenderFrame = requestAnimationFrame(() => {
     sidebarRenderFrame = 0;
+    if (terminalTabSorting.isDragging()) {
+      sidebarRefreshPending = true;
+      return;
+    }
     syncSidebarScrollbarInset();
     sidebarSorting.initialize({ container: document.querySelector('#hosts'), canReorder: data.canReorder });
   });
@@ -988,7 +1015,7 @@ async function attachStartedSession(sessionID, resource, kind = 'ssh', replaceSe
 
 function createSession(sessionID, resource, kind, replaceSessionID) {
   const active = attachTerminalTab({
-    state, terminals: terminalController, files: fileTransferWorkspaces, output: terminalOutput,
+    state, terminals: terminalController, output: terminalOutput,
   }, sessionID, resource, kind, resourceTarget(resource), replaceSessionID);
   renderTabs();
   renderSelection();
@@ -998,8 +1025,6 @@ function createSession(sessionID, resource, kind, replaceSessionID) {
 
 function renderTabs() {
   tooltip.hide();
-  dragOutline.clear('tabs');
-  terminalTabSorting.destroy();
   const empty = document.querySelector('#empty-terminal');
   const sessions = [...state.sessions.values()];
   empty.hidden = Boolean(state.activeSessionId);
@@ -1008,12 +1033,31 @@ function renderTabs() {
     return resource ? [[session.resourceId, resourceTooltip(resource)]] : [];
   }));
   terminalTabs.update(terminalTabsData({
+    hasTools: tab => fileTransferWorkspaces.hasTab(tab.tabId) || pluginToolbar.hasTab(tab) || Boolean(tunnelForTab(tab)),
     sessions,
     activeSessionId: state.activeSessionId,
     resourceTooltips,
   }));
 
   terminalController.showActivePanes();
+  renderPendingTools(state.sessions.get(state.activeSessionId));
+}
+
+function renderPendingTools(tab) {
+  if (!tab?.pending) return;
+  const tools = tab.element?.querySelector('.pending-tools');
+  if (!tools) return;
+  const plugins = tools.querySelector('.pending-plugins');
+  tools.replaceChildren(plugins);
+  function add(name, icon, open) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(iconElement(icon), name);
+    button.onclick = open;
+    tools.append(button);
+  }
+  if (fileTransferWorkspaces.hasTab(tab.tabId)) add('Files', 'folder', openFileTransferModal);
+  if (tunnelForTab(tab)) add('SSH Tunnel', 'arrows-transfer-up', () => openTunnelPanel());
 }
 
 function finishTerminalTabsRender(data) {
@@ -1033,7 +1077,8 @@ function activateTerminalTab(sessionID) {
 }
 
 function reorderSessionTabs(order) {
-  state.sessions = orderSessions(state.sessions, order);
+  const ids = new Map([...state.sessions.values()].map(tab => [tab.tabId, tab.id]));
+  state.sessions = orderSessions(state.sessions, order.map(tabId => ids.get(tabId)));
   renderTabs();
 }
 
@@ -1084,9 +1129,8 @@ async function openFileTransferModal() {
   if (!selected) return;
   if (isLocalResource(selected)) return;
   try {
-    const tabId = state.sessions.get(state.activeSessionId)?.resourceId === selected.id
-      ? state.activeSessionId : createPendingTab(selected);
-    await fileTransferWorkspaces.open(selected, tabId);
+    if (state.sessions.get(state.activeSessionId)?.resourceId !== selected.id) createPendingTab(selected);
+    await fileTransferWorkspaces.open(selected, state.sessions.get(state.activeSessionId).tabId);
   } catch (error) {
     writeNotice(`Could not open Files: ${errorDetail(error)}`, 'error');
   }
@@ -1106,7 +1150,7 @@ function confirmFileTransferCancellation(job) {
 }
 
 function renderFileTransferBackgroundIndicator() {
-  const { backgrounded, active } = fileTransferWorkspaces.indicator(state.selectedId, state.activeSessionId);
+  const { backgrounded, active } = fileTransferWorkspaces.indicator(state.selectedId, state.sessions.get(state.activeSessionId)?.tabId);
   const button = document.querySelector('#open-file-transfer');
   if (!button) return;
   const label = active
@@ -1156,6 +1200,7 @@ function renderSelection() {
     keys.disabled = state.busy;
     fileTransfer.disabled = true;
     fileTransfer.hidden = !FILE_TRANSFER_ENABLED;
+    tunnel.classList.remove('tunnel-open');
     tunnel.disabled = true;
     tunnel.hidden = false;
     connect.disabled = true;
@@ -1223,8 +1268,8 @@ function authInputFromPreference(resource) {
 
 
 function renderTunnelStatus() {
-  const selected = findResource(state.selectedId)?.resource;
-  const tunnel = selected && !isLocalResource(selected) ? tunnelForResource(selected.id) : null;
+  const tunnel = tunnelForTab(state.sessions.get(state.activeSessionId));
+  document.querySelector('#open-tunnel-panel').classList.toggle('tunnel-open', Boolean(tunnel));
   tunnelPanel.setTunnel(tunnel);
 }
 
@@ -1250,9 +1295,8 @@ async function openInitialLocalSession() {
   await quickConnect(localResource());
 }
 
-function tunnelForResource(resourceId) {
-  if (resourceId === LOCAL_RESOURCE_ID) return null;
-  return [...state.tunnels.values()].find((tunnel) => tunnel.resourceId === resourceId);
+function tunnelForTab(tab) {
+  return tabTunnel(state.tunnels, tab);
 }
 
 function tunnelsForResource(resourceId) {

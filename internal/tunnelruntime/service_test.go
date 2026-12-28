@@ -98,7 +98,7 @@ func TestServiceStartsAndStopsManagedKeyTunnel(t *testing.T) {
 	}
 	service.keepAlive = func(ctx context.Context, _ client, _ func(error)) { <-ctx.Done() }
 
-	info, err := service.Start(Input{ResourceID: "host-1", Type: "socks", LocalPort: 1080})
+	info, err := service.Start(Input{ResourceID: "host-1", TabID: "tab-a", Type: "socks", LocalPort: 1080})
 	if err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
@@ -108,7 +108,20 @@ func TestServiceStartsAndStopsManagedKeyTunnel(t *testing.T) {
 	if resources.auth.Method != domain.AuthMethodKey || resources.auth.KeyName != "managed" {
 		t.Fatalf("saved auth = %+v", resources.auth)
 	}
+	service.now = func() time.Time { return time.Unix(0, 43) }
+	connection = &fakeClient{}
+	second, err := service.Start(Input{ResourceID: "host-1", TabID: "tab-b", Type: "socks", LocalPort: 1081})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.TabID != "tab-a" || len(service.Infos()) != 2 {
+		t.Fatalf("expected two tunnels: %+v", service.Infos())
+	}
 	service.Stop(info.TunnelID)
+	if remaining := service.Infos(); len(remaining) != 1 || remaining[0].TabID != "tab-b" {
+		t.Fatalf("wrong tunnel remaining: %+v", remaining)
+	}
+	service.Stop(second.TunnelID)
 	if len(service.Infos()) != 0 {
 		t.Fatalf("Infos() = %+v", service.Infos())
 	}

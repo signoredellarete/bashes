@@ -50,8 +50,10 @@ jobs:
       - name: Run frontend tests
         run: npm test --prefix frontend
 
-      - name: Check sidebar tag drag and drop in Chrome
-        run: npm run test:tags --prefix frontend
+      - name: Check tag and terminal tab interactions in Chrome
+        run: |
+          npm run test:tags --prefix frontend
+          npm run test:tabs --prefix frontend
         env:
           BASHES_TEST_BROWSER: chrome
 

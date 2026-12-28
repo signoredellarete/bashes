@@ -2,21 +2,15 @@
 set -euo pipefail
 # Called on the desktop runners after their native toolchain is installed.
 platform=${1:?OS}; arch=${2:?architecture}; extra=${3:-}
-slug=${4:-editor}
+slug=editorv2
+if [[ ${4:-$slug} != "$slug" ]]; then echo "Unsupported plugin: $4" >&2; exit 1; fi
 root=dist/$slug-stage/org.bashes.$slug
 mkdir -p "$root/ui"
 (cd plugins/editorv2/icon && go run . "$platform" "$arch")
 npm ci --prefix "plugins/$slug" --ignore-scripts
-if [[ $slug == editorv2 ]]; then
-  cp plugins/editorv2/icon/Tabler-LICENSE "$root/"
-  NODE_OPTIONS=--max-old-space-size=6144 npm run build --prefix plugins/editorv2
-  cp -R plugins/editorv2/dist/. "$root/ui/"
-else
-cp plugins/editor/ui/* "$root/ui/"
-cp -R plugins/editor/node_modules/monaco-editor/min/vs "$root/ui/"
-cp plugins/editor/node_modules/monaco-editor/LICENSE "$root/Monaco-LICENSE"
-cp plugins/editor/node_modules/monaco-editor/ThirdPartyNotices.txt "$root/"
-fi
+cp plugins/editorv2/icon/Tabler-LICENSE "$root/"
+NODE_OPTIONS=--max-old-space-size=6144 npm run build --prefix plugins/editorv2
+cp -R plugins/editorv2/dist/. "$root/ui/"
 name=editor
 version=$(node -p "require('./plugins/$slug/manifest.json').version")
 title=$(node -p "require('./plugins/$slug/manifest.json').name")
@@ -28,7 +22,7 @@ if [[ -n ${PLUGIN_PREVIEW_RUN:-} ]]; then
   fi
 fi
 if [[ $platform == windows ]]; then name=editor.exe; ldflags+=" -H windowsgui"; fi
-build() { GOOS="$platform" GOARCH="$1" go build -tags "production,desktop,editorwindow${extra:+,$extra}" -ldflags "$ldflags" -o "$2" ./plugins/editor/cmd/editor; }
+build() { GOOS="$platform" GOARCH="$1" go build -tags "production,desktop,editorwindow${extra:+,$extra}" -ldflags "$ldflags" -o "$2" ./plugins/editorv2/cmd/editor; }
 if [[ $arch == universal ]]; then
   export CGO_LDFLAGS="${CGO_LDFLAGS:-} -framework UniformTypeIdentifiers"
   for cpu in amd64 arm64; do CGO_ENABLED=1 build "$cpu" "dist/editor-$cpu"; done

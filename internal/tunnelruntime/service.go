@@ -28,6 +28,7 @@ type KeyResolver interface {
 }
 
 type Input struct {
+	TabID                string
 	ResourceID           string
 	Type                 string
 	LocalHost            string
@@ -148,8 +149,9 @@ func (service *Service) Start(input Input) (sshtunnel.Info, error) {
 	now := service.now()
 	tunnelID := fmt.Sprintf("tunnel-%d", now.UnixNano())
 	info := sshtunnel.Info{
-		TunnelID: tunnelID, ResourceID: resource.ID, Type: input.Type,
+		TunnelID: tunnelID, TabID: input.TabID, ResourceID: resource.ID, Type: input.Type,
 		LocalHost: input.LocalHost, LocalPort: input.LocalPort,
+		RemoteHost: input.RemoteHost, RemotePort: input.RemotePort,
 		LocalAddress:  listener.Addr().String(),
 		Target:        fmt.Sprintf("%s@%s:%d", resource.User, sshconnection.Host(resource), resource.Port),
 		ForwardTarget: ForwardTarget(input, forwardAddress), StartedAt: now.Format(time.RFC3339),

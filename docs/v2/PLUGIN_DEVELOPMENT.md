@@ -48,10 +48,10 @@ Release checklist for Remote Editor:
 ## One repository, independent releases
 
 - Keep official plugin source under `plugins/<slug>/` in this repository
-  (Editor: `plugins/editor/`). Do not bundle optional executables, editor
+  (Remote Editor: `plugins/editorv2/`). Do not bundle optional executables, editor
   libraries or plugin assets in the core download.
 - Give each plugin its own version and release workflow. Core tags such as
-  `v2.0.0` build Bashes; `editor-v1.0.1` builds only Editor. A plugin fix
+  `v2.0.0` build Bashes; `editorv2-v0.3.12` builds only Remote Editor. A plugin fix
   requires neither a core tag nor a core rebuild. Test trigger isolation
   in both directions.
 - Publish installable packages as GitHub Release assets, not expiring Actions
@@ -101,12 +101,12 @@ Release checklist for Remote Editor:
 - Package the action alongside the manifest and verify the archive. Keep
   API 1 manifests readable by earlier hosts.
 
-## First candidate: remote text editor
+## Remote Editor
 
 - Expose **Editor** in the session toolbar when the capability is available.
   No Files context-menu entry or open Files window is required. Files stays
   built in; extracting it later is a separate decision. X11 is not the first plugin.
-- One separate editor window per SSH tab, not per host. First click opens it;
+- One separate editor window per [tab](TAB_OWNERSHIP.md), not per host. First click opens it;
   subsequent clicks restore/raise the existing window. If the OS denies focus,
   request attention instead of opening a duplicate. An orange badge on the
   owning tab's Editor button means **window open**, not **unsaved changes**.
@@ -114,9 +114,8 @@ Release checklist for Remote Editor:
 - Use a dedicated SFTP session. Reuse backend authentication and filesystem
   operations, not the Files workspace, transfer queue or raw SSH credentials.
   Keep Bashes usable when the plugin is absent, disabled or crashes.
-- Reuse Monaco for editing and visual comparison. Monaco has no file explorer:
-  use a ready-made Svelte tree (Ark UI Tree View is the candidate), loading
-  directories on expansion. Ship frontend assets with the plugin, not via a CDN.
+- Use the Code - OSS workbench and its explorer. Ship frontend assets with
+  the plugin, not via a CDN.
 - Preserve dirty buffers. Check the remote revision before saving; if it
   changed, offer comparison and require an explicit resolution. Preserve edits
   on network failure and ask before discarding them on close. This detects

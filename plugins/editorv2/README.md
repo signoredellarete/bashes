@@ -1,13 +1,9 @@
-# Remote Editor preview
+# Remote Editor
 
 Cross-platform workbench using the Code - OSS workbench services
 distributed by CodinGame. This is not the Microsoft VS Code binary. Assets
-are built locally into the plugin package, not loaded from a CDN. Remote Editor
-shares the native editor transport and document revision checks, not the
-running window, buffers or SFTP channel of Editor.
-
-Remote Editor is the maintained editor preview. The previous Editor is no longer
-in the online catalog; users can disable and uninstall it independently.
+are built locally into the plugin package, not loaded from a CDN. The native window, SFTP transport and document revision checks live here
+alongside the workbench. The retired Editor can be uninstalled independently.
 Update Remote Editor in Manage Plugins after closing its windows.
 
 Packages target macOS universal, Windows amd64/arm64 and Linux amd64/arm64.

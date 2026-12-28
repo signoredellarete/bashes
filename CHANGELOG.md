@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-28
+
+### Added
+
+- Each tab can run its own SSH tunnel, including multiple tabs on the same host.
+- Before connecting a shell, reopen Files, SSH Tunnel or active plugins from the tab. A dialog lists tools that must be closed before closing the tab.
+
+### Fixed
+
+- Dragging a tab while SSH connects no longer leaves a frozen copy. Tools stay with their tab across connections and reconnects.
+
+### Removed
+
+- Retired the original Editor source. Remote Editor now contains its own native backend and tests.
+
 ## [2.1.2] - 2026-12-28
 
 ### Fixed
@@ -191,7 +206,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Release history before 1.6.0 remains available in the Git tags and commit history.
 
-[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.1.2...HEAD
+[Unreleased]: https://github.com/signoredellarete/bashes/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.2.0
 [2.1.2]: https://github.com/signoredellarete/bashes/releases/tag/v2.1.2
 [2.1.1]: https://github.com/signoredellarete/bashes/releases/tag/v2.1.1
 [2.1.0]: https://github.com/signoredellarete/bashes/releases/tag/v2.1.0

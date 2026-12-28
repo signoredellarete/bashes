@@ -29,7 +29,7 @@ func main() {
 	if platform == "linux" {
 		img = resize.Resize(256, 256, img, resize.Lanczos3)
 	}
-	out, err := os.Create("../../editor/cmd/editor/editor.png")
+	out, err := os.Create("../cmd/editor/editor.png")
 	check(err)
 	check(png.Encode(out, img))
 	check(out.Close())
@@ -43,7 +43,7 @@ func main() {
 	check(err)
 	var resources winres.ResourceSet
 	check(resources.SetIcon(winres.ID(3), icon))
-	dst, err := os.Create("../../editor/cmd/editor/icon_windows_" + arch + ".syso")
+	dst, err := os.Create("../cmd/editor/icon_windows_" + arch + ".syso")
 	check(err)
 	check(resources.WriteObject(dst, winres.Arch(arch)))
 	check(dst.Close())

@@ -10,26 +10,32 @@ export function toolbarActions(plugins, context, connected, active) {
   });
 }
 
-export function createPluginToolbar({ state, tools, api, selected, isLocal, icon, prompt, auth, connect, notify }) {
+export function createPluginToolbar({ state, tools, api, selected, isLocal, icon, prompt, auth, connect, notify, onChange }) {
   const windows = new Set();
   const opening = new Set();
   const key = (plugin, id) => JSON.stringify([plugin, id]);
   let plugins = [];
-  let nextTab = 0;
-
-  function hasTab(tab) {
-    return plugins.some(p => windows.has(key(p.id, tab.pluginTabId)) || opening.has(key(p.id, tab.pluginTabId)));
+  function activeNames(tab) {
+    return plugins.filter(p => windows.has(key(p.id, tab.tabId)) || opening.has(key(p.id, tab.tabId)))
+      .map(p => p.name);
   }
 
   async function invoke(p, tab, resource, sessionId) {
-    const owner = tab.pluginTabId ??= String(++nextTab);
+    const owner = tab.tabId;
     const token = key(p.id, owner);
     if (opening.has(token)) return;
-    const run = input => prompt(
-      data => api.openPluginWindow(p.id, owner, sessionId, data),
-      { ...input, resourceId: resource.id }, resource);
-    opening.add(token);
-    render();
+    const run = async input => {
+      if (opening.has(token)) return;
+      opening.add(token);
+      render();
+      try {
+        await prompt(data => api.openPluginWindow(p.id, owner, sessionId, data),
+          { ...input, resourceId: resource.id }, resource);
+      } finally {
+        opening.delete(token);
+        render();
+      }
+    };
     try {
       await run(sessionId || p.action.connection === 'none' ? {} : auth(resource));
     } catch (error) {
@@ -38,9 +44,6 @@ export function createPluginToolbar({ state, tools, api, selected, isLocal, icon
           && state.activeSessionId === tab.id && state.selectedId === resource.id) {
         await connect(message, 'error', tab.id, { name: p.name, run });
       } else notify(message, 'error');
-    } finally {
-      opening.delete(token);
-      render();
     }
   }
 
@@ -51,7 +54,9 @@ export function createPluginToolbar({ state, tools, api, selected, isLocal, icon
     if (!tab || !current || current.type === 'webapp' || tab.resourceId !== current.resource.id) return;
     const context = isLocal(current.resource) ? 'local' : 'ssh';
     const sessionId = tab.kind === 'ssh' && !tab.closed && !tab.pending ? tab.id : '';
-    const active = id => windows.has(key(id, tab.pluginTabId));
+    const active = id => windows.has(key(id, tab.tabId));
+    const list = tab.pending ? tab.element?.querySelector('.pending-plugins') : null;
+    list?.replaceChildren();
     for (const p of toolbarActions(plugins, context, Boolean(sessionId), active)) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -60,9 +65,17 @@ export function createPluginToolbar({ state, tools, api, selected, isLocal, icon
       button.title = p.title;
       button.setAttribute('aria-label', p.name);
       button.classList.toggle('plugin-window-open', p.badge);
-      button.disabled = p.disabled || opening.has(key(p.id, tab.pluginTabId));
+      button.disabled = p.disabled || opening.has(key(p.id, tab.tabId));
       button.onclick = () => invoke(p, tab, current.resource, sessionId).catch(e => notify(errorDetail(e), 'error'));
       tools.append(button);
+      if (list && active(p.id)) {
+        const recall = document.createElement('button');
+        recall.type = 'button';
+        recall.append(icon(p.action.icon), p.name);
+        recall.disabled = button.disabled;
+        recall.onclick = button.onclick;
+        list.append(recall);
+      }
     }
   }
 
@@ -70,6 +83,7 @@ export function createPluginToolbar({ state, tools, api, selected, isLocal, icon
     if (open) windows.add(key(plugin, id));
     else windows.delete(key(plugin, id));
     render();
+    onChange();
   }
   async function refresh() {
     const inventory = await api.getPluginInventory();
@@ -77,5 +91,5 @@ export function createPluginToolbar({ state, tools, api, selected, isLocal, icon
     render();
     return inventory;
   }
-  return { render, refresh, windowChanged, hasTab };
+  return { render, refresh, windowChanged, activeNames, hasTab: tab => activeNames(tab).length > 0 };
 }

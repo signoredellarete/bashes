@@ -19,8 +19,8 @@
   onMount(() => onready?.({ update }));
 </script>
 
-{#each data.tabs as tab (tab.id)}
-  <div class:active={tab.active} class="session-tab-wrap" data-session-id={tab.id}>
+{#each data.tabs as tab (tab.tabId)}
+  <div class:active={tab.active} class:has-tools={tab.hasTools} class="session-tab-wrap" data-tab-id={tab.tabId} data-session-id={tab.id}>
     <button
       class:active={tab.active}
       class:closed={tab.closed}

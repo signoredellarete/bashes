@@ -1,3 +1,9 @@
+let tabSequence = 0;
+
+export function newTabId() {
+  return `tab-${++tabSequence}`;
+}
+
 export function sessionsForResource(sessions, resourceId) {
   return [...sessions.values()].filter((session) => session.resourceId === resourceId);
 }
