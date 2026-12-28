@@ -554,10 +554,9 @@ const {
   },
   state, terminals: terminalController, output: terminalOutput, files: fileTransferWorkspaces,
   stopNative: apiStopSSHSession, notify: writeNotice, refresh: refreshTerminalUI,
-  confirmStop: () => openConfirmModal({
-    kicker: 'Files', title: 'Close tab and cancel transfer?',
-    message: 'A file transfer is running in this tab. Closing it will cancel the transfer.',
-    confirmLabel: 'Cancel transfer and close tab', danger: true,
+  onBlocked: (tab, names) => showAppModal({
+    kicker: tab.title, title: 'Tab in use',
+    message: `Close or stop these tools before closing this tab: ${names.join(', ')}.`,
   }),
 });
 const {
@@ -1041,6 +1040,24 @@ function renderTabs() {
   }));
 
   terminalController.showActivePanes();
+  renderPendingTools(state.sessions.get(state.activeSessionId));
+}
+
+function renderPendingTools(tab) {
+  if (!tab?.pending) return;
+  const tools = tab.element?.querySelector('.pending-tools');
+  if (!tools) return;
+  const plugins = tools.querySelector('.pending-plugins');
+  tools.replaceChildren(plugins);
+  function add(name, icon, open) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(iconElement(icon), name);
+    button.onclick = open;
+    tools.append(button);
+  }
+  if (fileTransferWorkspaces.hasTab(tab.tabId)) add('Files', 'folder', openFileTransferModal);
+  if (tunnelForTab(tab)) add('SSH Tunnel', 'arrows-transfer-up', () => openTunnelPanel());
 }
 
 function finishTerminalTabsRender(data) {

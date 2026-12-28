@@ -227,11 +227,22 @@ html.sorting-tags * {
   font-size: 13px;
 }
 
+.pending-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pending-plugins {
+  display: contents;
+}
+
 .pending-plugins:empty {
   display: none;
 }
 
-.pending-plugins button {
+.pending-tools button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -242,7 +253,7 @@ html.sorting-tags * {
   cursor: pointer;
 }
 
-.pending-plugins svg {
+.pending-tools svg {
   width: 16px;
   height: 16px;
 }

@@ -29,7 +29,7 @@ export function createResourceDeletion({
       const resourceIDs = resourceIDsForSelection(selected);
       for (const resourceID of resourceIDs) {
         for (const session of sessionsForResource(resourceID)) {
-          await stopSession(session.id, { confirmedDelete: true });
+          await stopSession(session.id);
         }
         for (const tunnel of tunnelsForResource(resourceID)) {
           await stopTunnel(tunnel.tunnelId);

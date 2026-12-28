@@ -46,10 +46,30 @@ try {
     await active.locator('.session-tab:not(.pending)').waitFor();
   }
   await host.click();
+  await page.click('#open-file-transfer');
+  await page.click('#file-transfer-background');
+  await checkBlocked(['Files']);
   await page.click('#plugin-tools button');
   await page.waitForSelector('.pending-plugins button');
+  async function checkBlocked(names) {
+    await active.locator('.tab-close').click();
+    await page.waitForSelector('#app-modal-message');
+    const message = await page.textContent('#app-modal-message');
+    for (const name of names) assert.ok(message.includes(name), message);
+    await page.click('#app-modal-primary');
+    await page.waitForSelector('#app-modal', { state: 'hidden' });
+  }
+  await startTunnel('1081');
+  const tools = page.locator('.pending-tools');
+  assert.equal(await tools.locator('button').count(), 3);
+  await checkBlocked(['Files', 'SSH Tunnel', 'Test tool']);
+  await tools.getByText('Files').click();
+  await page.click('.file-transfer-header-actions .close-panel');
+  await tools.getByText('Files').waitFor({ state: 'detached' });
+  await tools.getByText('SSH Tunnel').click();
+  await page.click('#tunnel-form .close-panel');
   const first = await active.getAttribute('data-tab-id');
-  await active.locator('.tab-close').click();
+  await checkBlocked(['Test tool', 'SSH Tunnel']);
   assert.equal(await tabs.count(), 1);
   await connect();
   await finish();
@@ -64,7 +84,6 @@ try {
     await page.waitForSelector('#open-tunnel-panel.tunnel-open');
     await page.click('#tunnel-form .close-panel');
   }
-  await startTunnel('1081');
   await connect();
   const second = await active.getAttribute('data-tab-id');
   assert.notEqual(first, second);
@@ -83,7 +102,7 @@ try {
   await page.waitForSelector('.tab-drag-mirror', { state: 'detached' });
   await startTunnel('1082');
   assert.equal(await page.locator('#session-tabs .has-tools').count(), 2);
-  await active.locator('.tab-close').click();
+  await checkBlocked(['SSH Tunnel']);
   assert.equal(await tabs.count(), 2);
   await page.click('[data-tab-id="' + first + '"] .session-tab');
   await tunnel.click();

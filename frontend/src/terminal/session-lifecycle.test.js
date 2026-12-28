@@ -10,7 +10,7 @@ function fixture(blockers) {
   const deps = { state, blockers, terminals: { dispose: vi.fn(), createTerminal: vi.fn(() => ({ terminal })) },
     files: { forgetTab: vi.fn(), isActive: vi.fn(), hasTab: vi.fn() },
     output: { flush: vi.fn(), clear: vi.fn(), discard: vi.fn() },
-    refresh: vi.fn(), confirmStop: vi.fn(), stopNative: vi.fn(), notify: vi.fn() };
+    refresh: vi.fn(), onBlocked: vi.fn(), stopNative: vi.fn(), notify: vi.fn() };
   return { ...deps, terminal, a, b, controller: createSessionLifecycle(deps) };
 }
 
@@ -19,7 +19,7 @@ it.each(['SSH Tunnel', 'Remote Editor'])('keeps the owner of %s on navigation an
   f.controller.clearPending('other');
   await f.controller.stop('b');
   expect(f.state.sessions.get('b')).toBe(f.b);
-  expect(f.notify).toHaveBeenCalledWith(expect.stringContaining(name), 'error');
+  expect(f.onBlocked).toHaveBeenCalledWith(f.b, [name]);
   expect(f.files.forgetTab).not.toHaveBeenCalled();
 });
 
@@ -45,14 +45,12 @@ it('makes a failed preview retryable without closing its sibling', () => {
   expect(f.terminal.write.mock.calls[0][0]).toContain('Ctrl+R');
 });
 
-it('never stops a replacement session while awaiting transfer confirmation', async () => {
+it('protects background Files even without a running transfer', async () => {
   const f = fixture();
-  f.files.isActive.mockReturnValue(true);
-  f.confirmStop.mockResolvedValueOnce(false);
+  f.files.hasTab.mockReturnValue(true);
   await f.controller.stop('a');
+  expect(f.onBlocked).toHaveBeenCalledWith(f.a, ['Files']);
   expect(f.state.sessions.get('a')).toBe(f.a);
-  f.confirmStop.mockImplementationOnce(() => { f.state.sessions.set('a', { ...f.a }); return true; });
-  await f.controller.stop('a');
   expect(f.stopNative).not.toHaveBeenCalled();
   expect(f.files.forgetTab).not.toHaveBeenCalled();
 });

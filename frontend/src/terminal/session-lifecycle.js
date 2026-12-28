@@ -5,7 +5,7 @@ function safeText(value) {
   return String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export function createSessionLifecycle({ state, terminals, output, files, blockers = () => [], stopNative, confirmStop, notify, refresh }) {
+export function createSessionLifecycle({ state, terminals, output, files, blockers = () => [], stopNative, onBlocked, notify, refresh }) {
   function dispose(session) {
     files.forgetTab(session.resourceId, session.tabId);
     removeSession(state, session.id);
@@ -20,13 +20,10 @@ export function createSessionLifecycle({ state, terminals, output, files, blocke
     refresh(true);
   }
 
-  async function stop(id, { confirmedDelete = false } = {}) {
+  async function stop(id) {
     const session = state.sessions.get(id);
     if (!session) return;
     if (blocked(session)) return;
-    if (!confirmedDelete && files.isActive(session.tabId)) {
-      if (!await confirmStop() || state.sessions.get(id) !== session || blocked(session)) return;
-    }
     remove(id);
     if (session.kind !== 'webapp' && !session.pending && !session.closed) {
       await stopNative(id);
@@ -75,8 +72,9 @@ export function createSessionLifecycle({ state, terminals, output, files, blocke
 
   function blocked(session) {
     const names = blockers(session);
+    if (files.hasTab(session.tabId)) names.push('Files');
     if (!names.length) return false;
-    notify(`Close these active tools first: ${names.join(', ')}.`, 'error');
+    onBlocked(session, names);
     return true;
   }
 
