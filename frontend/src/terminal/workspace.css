@@ -138,7 +138,7 @@ html.tabs-drag-outline-ready .session-tab-wrap.drag-outline-source .tab-close {
 .session-tab.active,
 .session-tab-wrap.active .tab-close {
   border-color: #697887;
-  background: #202832;
+  background: #354263;
 }
 
 .session-tab-wrap.has-tools .session-tab,
